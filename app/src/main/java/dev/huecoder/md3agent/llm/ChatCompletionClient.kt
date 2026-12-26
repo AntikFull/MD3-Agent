@@ -17,12 +17,16 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import okhttp3.Response
 import java.io.IOException
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.util.concurrent.TimeUnit
 
 class ChatCompletionClient(
     private val httpClients: HttpClientProvider,
@@ -46,9 +50,13 @@ class ChatCompletionClient(
         try {
             call.executeCancellable { response ->
                 if (!response.isSuccessful) throw httpError(response)
+                val contentType = response.body.contentType()?.let { "${it.type}/${it.subtype}".lowercase() }
+                if (!imagesApi && contentType == "text/html") {
+                    throw ProviderException.Http(response.code, "Server returned HTML instead of an SSE stream (check the provider URL or network portal)")
+                }
                 trace.onResponse()
-                if (imagesApi) OpenAiImagesWire.events(response.body.string()).forEach { emit(it) }
-                else emitServerSentEvents(response, wire.newStream(), trace)
+                if (imagesApi) OpenAiImagesWire.events(readBoundedBody(response, IMAGE_BODY_LIMIT_BYTES)).forEach { emit(it) }
+                else emitServerSentEvents(response, wire.newStream(), trace, provider.format)
             }
         } catch (e: IOException) {
             if (call.isCanceled()) throw CancellationException("Stream cancelled", e)
@@ -58,25 +66,57 @@ class ChatCompletionClient(
         }
     }.flowOn(Dispatchers.IO)
 
-    private suspend fun FlowCollector<CompletionEvent>.emitServerSentEvents(response: Response, stream: ChatStream, trace: StreamTrace) {
+    private suspend fun FlowCollector<CompletionEvent>.emitServerSentEvents(
+        response: Response,
+        stream: ChatStream,
+        trace: StreamTrace,
+        format: dev.huecoder.md3agent.data.settings.ApiFormat,
+    ) {
         val source = response.body.source()
         var finished = false
         var usageSeen = false
-        while (!(finished && usageSeen)) {
-            val line = source.readUtf8Line()
-            if (line == null) {
-                if (!finished) diagnostics.endedWithoutFinish(trace.timings())
-                break
+        var currentEvent: String? = null
+        val dataLines = StringBuilder()
+
+        suspend fun dispatchEvent(): Boolean {
+            if (dataLines.isEmpty()) {
+                currentEvent = null
+                return false
             }
-            trace.onChunk()
-            if (!line.startsWith(SSE_DATA_PREFIX)) continue
-            val data = line.removePrefix(SSE_DATA_PREFIX).trim()
-            if (data == SSE_DONE) break
-            if (data.isEmpty()) continue
+            val data = dataLines.toString().trim()
+            dataLines.setLength(0)
+            val eventType = currentEvent
+            currentEvent = null
+            if (data.isEmpty() || data == SSE_DONE) return data == SSE_DONE
+            if (eventType == SSE_EVENT_ERROR) {
+                throw ProviderException.Http(code = 0, message = errorMessageOf(data))
+            }
             for (event in stream.events(parseChunk(data))) {
                 emit(event)
                 if (event is CompletionEvent.Finished) finished = true
                 if (event is CompletionEvent.Usage) usageSeen = true
+            }
+            return false
+        }
+
+        while (!(finished && usageSeen)) {
+            val line = source.readUtf8Line()
+            if (line == null) {
+                dispatchEvent()
+                if (!finished) diagnostics.endedWithoutFinish(trace.timings())
+                break
+            }
+            trace.onChunk()
+            when {
+                line.isEmpty() -> {
+                    val done = dispatchEvent()
+                    if (done || (finished && (usageSeen || format != dev.huecoder.md3agent.data.settings.ApiFormat.OPENAI))) break
+                }
+                line.startsWith(SSE_EVENT_PREFIX) -> currentEvent = line.removePrefix(SSE_EVENT_PREFIX).trim()
+                line.startsWith(SSE_DATA_PREFIX) -> {
+                    if (dataLines.isNotEmpty()) dataLines.append('\n')
+                    dataLines.append(line.removePrefix(SSE_DATA_PREFIX).trimStart())
+                }
             }
         }
         if (!finished) emit(CompletionEvent.Finished(reason = null))
@@ -90,13 +130,30 @@ class ChatCompletionClient(
         } catch (e: IllegalArgumentException) {
             throw ProviderException.MalformedResponse("Response chunk is not a JSON object: ${data.take(ERROR_PREVIEW_CHARS)}")
         }
-        chunk["error"]?.let { throw ProviderException.Http(code = 0, message = errorMessageOf(chunk.toString())) }
+        chunk["error"]?.takeUnless { it is JsonNull }?.let { throw ProviderException.Http(code = 0, message = errorMessageOf(chunk.toString())) }
         return chunk
     }
 
     private fun httpError(response: Response): ProviderException.Http {
-        val body = response.body.string()
-        return ProviderException.Http(response.code, "HTTP ${response.code}: ${errorMessageOf(body)}")
+        val body = readBoundedBody(response, ERROR_BODY_LIMIT_BYTES)
+        return ProviderException.Http(response.code, "HTTP ${response.code}: ${errorMessageOf(body)}", parseRetryAfterMs(response.header("Retry-After")))
+    }
+
+    private fun readBoundedBody(response: Response, limitBytes: Long): String {
+        val source = response.body.source()
+        source.request(limitBytes)
+        val buffer = source.buffer
+        val bytes = minOf(buffer.size, limitBytes)
+        return buffer.readString(bytes, response.body.contentType()?.charset() ?: Charsets.UTF_8)
+    }
+
+    private fun parseRetryAfterMs(raw: String?): Long? {
+        val value = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        value.toLongOrNull()?.let { seconds -> return TimeUnit.SECONDS.toMillis(seconds.coerceAtLeast(0L)) }
+        return runCatching {
+            val targetMs = ZonedDateTime.parse(value, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant().toEpochMilli()
+            (targetMs - System.currentTimeMillis()).coerceAtLeast(0L)
+        }.getOrNull()
     }
 
     private fun errorMessageOf(body: String): String {
@@ -112,7 +169,11 @@ class ChatCompletionClient(
 
     private companion object {
         const val SSE_DATA_PREFIX = "data:"
+        const val SSE_EVENT_PREFIX = "event:"
+        const val SSE_EVENT_ERROR = "error"
         const val SSE_DONE = "[DONE]"
         const val ERROR_PREVIEW_CHARS = 300
+        const val ERROR_BODY_LIMIT_BYTES = 64L * 1024L
+        const val IMAGE_BODY_LIMIT_BYTES = 24L * 1024L * 1024L
     }
 }

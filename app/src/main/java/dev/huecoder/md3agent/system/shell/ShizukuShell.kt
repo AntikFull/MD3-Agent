@@ -40,7 +40,7 @@ class ShizukuShell(context: Context) : Shell {
                     override fun onRequestPermissionResult(requestCode: Int, grantResult: Int) {
                         if (requestCode != PERMISSION_REQUEST) return
                         Shizuku.removeRequestPermissionResultListener(this)
-                        continuation.resume(grantResult == PackageManager.PERMISSION_GRANTED)
+                        if (continuation.isActive) continuation.resume(grantResult == PackageManager.PERMISSION_GRANTED)
                     }
                 }
                 Shizuku.addRequestPermissionResultListener(listener)
@@ -76,6 +76,9 @@ class ShizukuShell(context: Context) : Shell {
                 override fun onServiceDisconnected(name: ComponentName) {
                     service = null
                 }
+            }
+            continuation.invokeOnCancellation {
+                runCatching { Shizuku.unbindUserService(serviceArgs, connection, true) }
             }
             Shizuku.bindUserService(serviceArgs, connection)
         }

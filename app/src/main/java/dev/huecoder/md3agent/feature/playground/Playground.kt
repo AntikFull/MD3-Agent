@@ -6,7 +6,7 @@ import androidx.compose.ui.geometry.Size
 import dev.huecoder.md3agent.ui.physics.Impact
 import dev.huecoder.md3agent.ui.physics.Material
 import dev.huecoder.md3agent.ui.physics.PhysicsWorld
-import org.dyn4j.dynamics.Body
+import dev.huecoder.md3agent.ui.physics.Body
 import kotlin.math.cos
 import kotlin.math.pow
 import kotlin.math.sin

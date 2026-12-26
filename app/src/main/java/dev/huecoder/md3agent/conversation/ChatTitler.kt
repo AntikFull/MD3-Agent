@@ -92,7 +92,7 @@ object ChatLabels {
         if (title.isEmpty()) return null
         val look = ChatLook(
             glyph = ChatGlyph.of(raw.icon?.lowercase()) ?: ChatGlyph.Default,
-            tint = ChatTint.of(raw.color?.lowercase()) ?: ChatTint.entries.random(),
+            tint = ChatTint.of(raw.color?.lowercase()) ?: ChatTint.entries.filter { it != ChatTint.THEME }.random(),
             shape = ChatShape.of(raw.shape?.lowercase()) ?: ChatShape.entries.random(),
         )
         return title to look

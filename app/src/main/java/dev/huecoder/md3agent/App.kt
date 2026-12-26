@@ -5,6 +5,7 @@ import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import coil3.gif.AnimatedImageDecoder
+import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import dev.huecoder.md3agent.system.notifications.AppNotifications
 import kotlinx.coroutines.launch
 
@@ -22,6 +23,9 @@ class App : Application(), SingletonImageLoader.Factory {
 
     override fun newImageLoader(context: PlatformContext): ImageLoader =
         ImageLoader.Builder(context)
-            .components { add(AnimatedImageDecoder.Factory()) }
+            .components {
+                add(AnimatedImageDecoder.Factory())
+                add(OkHttpNetworkFetcherFactory(callFactory = { container.httpClients.current() }))
+            }
             .build()
 }

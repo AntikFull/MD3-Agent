@@ -63,11 +63,12 @@ object AnthropicChatWire : ChatWire {
         }))
         if (chat.tools.isNotEmpty()) {
             putJsonArray("tools") {
-                chat.tools.forEach { tool ->
+                chat.tools.forEachIndexed { index, tool ->
                     addJsonObject {
                         put("name", tool.name)
                         put("description", tool.description)
                         put("input_schema", tool.parameters)
+                        if (index == chat.tools.lastIndex) putCacheControl()
                     }
                 }
             }
@@ -98,6 +99,7 @@ object AnthropicChatWire : ChatWire {
                 put("type", "tool_result")
                 put("tool_use_id", turn.toolCallId.orEmpty())
                 put("content", turn.content)
+                if (turn.isError) put("is_error", true)
             }
             return blocks
         }
@@ -153,14 +155,17 @@ object AnthropicChatWire : ChatWire {
 
     private val cacheControl = buildJsonObject { put("type", "ephemeral") }
 
-    private class OpenBlock(val type: String, var text: String, var signature: String, val data: String) {
+    private class OpenBlock(val type: String, initialText: String, initialSignature: String, val data: String) {
+        val text = StringBuilder(initialText)
+        val signature = StringBuilder(initialSignature)
+
         fun finish(): JsonObject = buildJsonObject {
             put("type", type)
             if (type == REDACTED_THINKING) {
                 put("data", data)
             } else {
-                put("thinking", text)
-                put("signature", signature)
+                put("thinking", text.toString())
+                put("signature", signature.toString())
             }
         }
     }
@@ -225,9 +230,9 @@ object AnthropicChatWire : ChatWire {
         private fun blockDelta(index: Int, delta: JsonObject?): List<CompletionEvent> = listOfNotNull(
             when (delta?.text("type")) {
                 "text_delta" -> delta.text("text")?.let(CompletionEvent::ContentDelta)
-                "thinking_delta" -> delta.text("thinking")?.also { text -> open[index]?.let { it.text += text } }?.let(CompletionEvent::ReasoningDelta)
+                "thinking_delta" -> delta.text("thinking")?.also { text -> open[index]?.text?.append(text) }?.let(CompletionEvent::ReasoningDelta)
                 "signature_delta" -> {
-                    delta.text("signature")?.let { part -> open[index]?.let { it.signature += part } }
+                    delta.text("signature")?.let { part -> open[index]?.signature?.append(part) }
                     null
                 }
                 "input_json_delta" -> delta.text("partial_json")?.let { CompletionEvent.ToolCallDelta(index, id = null, name = null, arguments = it) }

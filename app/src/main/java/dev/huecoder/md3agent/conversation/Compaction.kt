@@ -5,17 +5,29 @@ import dev.huecoder.md3agent.data.db.MessageRole
 import dev.huecoder.md3agent.tools.chats.ReadChatTool
 
 object Compaction {
-    fun effective(history: List<MessageEntity>): List<MessageEntity> {
+    const val AUTO_COMPACT_RATIO = 0.85
+
+    fun shouldAutoCompact(promptTokens: Int?, contextWindow: Int?): Boolean {
+        if (promptTokens == null || contextWindow == null || contextWindow <= 0) return false
+        return promptTokens >= (contextWindow * AUTO_COMPACT_RATIO).toInt()
+    }
+
+    fun effective(history: List<MessageEntity>, allowReadChat: Boolean = true): List<MessageEntity> {
         val at = history.indexOfLast { it.role == MessageRole.COMPACTION }
         if (at < 0) return history
-        val summary = history[at].let { it.copy(role = MessageRole.USER, content = wrap(it.content), attachmentsJson = null, contextNote = null) }
+        val summary = history[at].let { it.copy(role = MessageRole.USER, content = wrap(it.content, allowReadChat), attachmentsJson = null, contextNote = null) }
         return listOf(summary) + history.drop(at + 1)
     }
 
-    private fun wrap(summary: String) =
-        "The conversation so far was compacted to save context. This is your summary of everything before this point:\n\n" +
-            summary.trim() + "\n\n" +
-            "If you need the exact earlier wording, call ${ReadChatTool.NAME} without chat_id and page back with offset."
+    private fun wrap(summary: String, allowReadChat: Boolean) = buildString {
+        append("The conversation so far was compacted to save context. This is your summary of everything before this point:\n\n")
+        append(summary.trim())
+        if (allowReadChat) {
+            append("\n\nIf you need the exact earlier wording, call ")
+            append(ReadChatTool.NAME)
+            append(" without chat_id and page back with offset.")
+        }
+    }
 
     const val INSTRUCTION = "Write a handoff summary of this conversation. Everything above will be dropped from your context and replaced by your summary, " +
         "so it must let you continue the work seamlessly. Cover: what the user wants and why; decisions made and the reasons; " +

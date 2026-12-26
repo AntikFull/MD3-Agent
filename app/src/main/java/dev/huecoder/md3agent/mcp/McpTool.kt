@@ -48,6 +48,7 @@ class McpTool(
     }
 
     private suspend fun storeImage(index: Int, image: McpContent.Image): Attachment? {
+        if (image.base64.length > MAX_BASE64_IMAGE_CHARS) return null
         val bytes = runCatching { Base64.decode(image.base64, Base64.DEFAULT) }.getOrNull() ?: return null
         val extension = image.mimeType.substringAfter('/', DEFAULT_EXTENSION).substringBefore('+')
         return attachments.importBytes("${remote.name}-${index + 1}.$extension", bytes, forModel = true)
@@ -58,6 +59,7 @@ class McpTool(
         private const val MAX_NAME_LENGTH = 64
         private const val TIMEOUT_MS = 120_000L
         private const val MAX_RESULT_CHARS = 60_000
+        private const val MAX_BASE64_IMAGE_CHARS = 16 * 1024 * 1024
         private const val MAX_INSTRUCTION_CHARS = 2_000
         private const val DEFAULT_EXTENSION = "png"
         private val UNSAFE_CHARS = Regex("[^a-zA-Z0-9_-]+")

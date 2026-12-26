@@ -82,7 +82,7 @@
 
 Download the APK from [Releases](https://github.com/huecoder/MD3-Agent/releases/latest) (Android 10+, `arm64-v8a`), install it, and configure a provider in **Settings → Models**.
 
-APK SHA-256:
+Signing certificate SHA-256:
 ```
 a269959f24a0b8816fbcf313dff1641a0b16a505b2acb8e8701f92a688e411e5
 ```
@@ -102,7 +102,7 @@ cd MD3-Agent
 ./gradlew testDebugUnitTest
 ```
 
-Requires JDK 17, Rust (`aarch64-linux-android`), and Android SDK 37. Python 3.13 is optional.
+Requires JDK 17 and Android SDK 37. Python 3.13 is optional (Chaquopy).
 
 ## License
 

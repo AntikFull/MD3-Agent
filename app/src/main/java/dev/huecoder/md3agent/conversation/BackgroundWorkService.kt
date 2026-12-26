@@ -37,7 +37,10 @@ class BackgroundWorkService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         lastStartId = startId
-        if (intent?.action == ACTION_STOP_ALL) container.conversations.cancelAll()
+        if (intent?.action == ACTION_STOP_ALL) {
+            container.conversations.cancelAll()
+            container.cancelIncognitoIfCreated()
+        }
         return START_NOT_STICKY
     }
 
@@ -62,7 +65,7 @@ class BackgroundWorkService : Service() {
 
     companion object {
         private const val TAG = "BackgroundWorkService"
-        const val ACTION_STOP_ALL = "dev.huecoder.md3agent.action.STOP_ALL"
+        const val ACTION_STOP_ALL = "dev.huecoder.md3agent.mod.action.STOP_ALL"
 
         @Volatile
         var running = false

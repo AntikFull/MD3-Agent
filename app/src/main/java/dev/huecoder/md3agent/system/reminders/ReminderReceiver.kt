@@ -32,6 +32,6 @@ class ReminderReceiver : BroadcastReceiver() {
     }
 
     companion object {
-        const val ACTION_FIRE = "dev.huecoder.md3agent.action.FIRE_REMINDER"
+        const val ACTION_FIRE = "dev.huecoder.md3agent.mod.action.FIRE_REMINDER"
     }
 }

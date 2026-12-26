@@ -21,7 +21,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import org.dyn4j.dynamics.Body
+import dev.huecoder.md3agent.ui.physics.Body
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos

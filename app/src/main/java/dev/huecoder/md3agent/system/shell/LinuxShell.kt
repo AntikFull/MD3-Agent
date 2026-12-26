@@ -3,6 +3,8 @@ package dev.huecoder.md3agent.system.shell
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.net.HttpURLConnection
@@ -15,10 +17,12 @@ class LinuxShell(private val context: Context, private val workspace: File) : Sh
     private val rootfs = File(base, "rootfs")
     private val installedMarker = File(base, ".installed")
     private val tempDir = File(context.cacheDir, "proot")
+    private val installLock = Mutex()
 
     fun status(): AccessStatus = if (installedMarker.exists()) AccessStatus.READY else AccessStatus.NOT_INSTALLED
 
-    suspend fun install() = withContext(Dispatchers.IO) {
+    suspend fun install() = installLock.withLock {
+        withContext(Dispatchers.IO) {
         base.mkdirs()
         rootfs.deleteRecursively()
         rootfs.mkdirs()
@@ -34,6 +38,7 @@ class LinuxShell(private val context: Context, private val workspace: File) : Sh
             throw e
         } finally {
             archive.delete()
+        }
         }
     }
 

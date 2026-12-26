@@ -59,7 +59,7 @@ object TurnAssembler {
                     if (text.isNotBlank() || calls.isNotEmpty()) turns += ChatTurn(ChatTurn.Role.ASSISTANT, text, toolCalls = calls, reasoning = trace)
                 }
                 MessageRole.TOOL -> if (message.toolCallId in keptCallIds) {
-                    turns += ChatTurn(ChatTurn.Role.TOOL, message.content, toolCallId = message.toolCallId)
+                    turns += ChatTurn(ChatTurn.Role.TOOL, message.content, toolCallId = message.toolCallId, isError = message.status == MessageStatus.ERROR)
                     toolImages += Attachment.decode(message.attachmentsJson)
                         .mapNotNull { attachments[it.id] as? AttachmentContent.Image }
                         .map { it.dataUrl }

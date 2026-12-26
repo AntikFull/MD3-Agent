@@ -30,8 +30,9 @@ data class ShellResult(val exitCode: Int?, val stdout: String, val stderr: Strin
 }
 
 object ProcessRunner {
-    private const val MAX_CAPTURE_BYTES = 256 * 1024
+    private const val MAX_CAPTURE_BYTES = 192 * 1024
     private const val DRAIN_WAIT_MS = 2_000L
+    private const val TRUNCATED_NOTICE = "\n...[output truncated]"
 
     fun run(command: List<String>, timeoutMs: Long, workdir: File? = null, environment: Map<String, String> = emptyMap()): ShellResult {
         val process = ProcessBuilder(command)
@@ -62,6 +63,7 @@ object ProcessRunner {
 
     private class StreamCollector(private val stream: InputStream) : Thread() {
         private val captured = ByteArrayOutputStream()
+        @Volatile private var truncated = false
 
         init {
             isDaemon = true
@@ -77,12 +79,16 @@ object ProcessRunner {
                         synchronized(captured) {
                             val room = MAX_CAPTURE_BYTES - captured.size()
                             if (room > 0) captured.write(buffer, 0, minOf(read, room))
+                            if (read > room) truncated = true
                         }
                     }
                 }
             }
         }
 
-        fun text(): String = synchronized(captured) { captured.toString(Charsets.UTF_8.name()) }
+        fun text(): String = synchronized(captured) {
+            val out = captured.toString(Charsets.UTF_8.name())
+            if (truncated) out + TRUNCATED_NOTICE else out
+        }
     }
 }

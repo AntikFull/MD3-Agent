@@ -15,6 +15,7 @@ data class ChatTurn(
     val toolCallId: String? = null,
     val cacheBreakpoint: Boolean = false,
     val reasoning: ReasoningTrace? = null,
+    val isError: Boolean = false,
 ) {
     enum class Role(val wireName: String) { SYSTEM("system"), USER("user"), ASSISTANT("assistant"), TOOL("tool") }
 }

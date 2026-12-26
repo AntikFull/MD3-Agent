@@ -40,7 +40,7 @@ class ToolOutputOverflow(
     companion object {
         const val DIRECTORY = ".tool-output"
         private const val DEFAULT_MAX_CHARS = 30_000
-        private const val DEFAULT_KEPT_FILES = 20
+        private const val DEFAULT_KEPT_FILES = 60
         private const val HEAD_SHARE = 4
         private const val SHARE_TOTAL = 5
         private const val ID_CHARS = 16

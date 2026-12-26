@@ -9,7 +9,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.retryWhen
 
-internal val SILENT_RETRY_DELAYS_MS = listOf(1_500L, 4_000L, 10_000L)
+internal val SILENT_RETRY_DELAYS_MS = listOf(1_500L)
 
 internal fun Flow<CompletionEvent>.retryWhileSilent(
     delaysMs: List<Long> = SILENT_RETRY_DELAYS_MS,

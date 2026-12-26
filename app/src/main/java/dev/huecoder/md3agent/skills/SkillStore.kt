@@ -51,8 +51,15 @@ class SkillStore(private val root: File) {
             }
         }
         val destination = File(root, bundle.name)
-        destination.deleteRecursively()
-        staging.renameTo(destination)
+        val backup = File(root, "$BACKUP_PREFIX${bundle.name}")
+        backup.deleteRecursively()
+        val hadPrevious = destination.exists() && destination.renameTo(backup)
+        if (!staging.renameTo(destination)) {
+            if (hadPrevious) backup.renameTo(destination)
+            staging.deleteRecursively()
+            throw IllegalStateException("Could not install skill ${bundle.name}")
+        }
+        backup.deleteRecursively()
         refresh()
     }
 
@@ -75,8 +82,11 @@ class SkillStore(private val root: File) {
         val disabled = readDisabled()
         return root.listFiles { file -> file.isDirectory && !file.name.startsWith(".") }.orEmpty()
             .mapNotNull { directory ->
-                val parsed = File(directory, SkillArchive.SKILL_FILE).takeIf(File::isFile)?.let { SkillFrontmatter.parse(it.readText()) }
-                parsed?.let { Skill(directory.name, it.description, directory.name !in disabled) }
+                runCatching {
+                    val file = File(directory, SkillArchive.SKILL_FILE).takeIf { it.isFile && it.length() <= SkillArchive.MAX_FILE_BYTES } ?: return@runCatching null
+                    val parsed = SkillFrontmatter.parse(file.readText()) ?: return@runCatching null
+                    Skill(directory.name, parsed.description, directory.name !in disabled)
+                }.getOrNull()
             }
             .sortedBy { it.name }
     }
@@ -102,6 +112,7 @@ class SkillStore(private val root: File) {
     private companion object {
         const val SLASH = "/"
         const val STAGING_PREFIX = ".installing-"
+        const val BACKUP_PREFIX = ".old-"
         const val DISABLED_FILE = ".disabled"
         const val MAX_LISTED_FILES = 100
     }

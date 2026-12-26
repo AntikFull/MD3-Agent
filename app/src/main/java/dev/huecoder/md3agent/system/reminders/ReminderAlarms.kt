@@ -63,7 +63,7 @@ class ReminderAlarms(private val context: Context) {
 
     companion object {
         private const val NOTIFICATION_ID = 4_100
-        private const val URI_PREFIX = "md3agent://reminder/"
+        private const val URI_PREFIX = "md3agentmod://reminder/"
 
         fun reminderId(intent: Intent): String? = intent.dataString?.removePrefix(URI_PREFIX)?.takeIf { it.isNotEmpty() }
     }

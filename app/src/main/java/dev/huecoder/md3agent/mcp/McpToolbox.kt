@@ -79,7 +79,8 @@ class McpToolbox(
         jobs.remove(server.id)?.cancel()
         loaded[server.id] = server
         _states.update { it + (server.id to McpServerState.Loading) }
-        jobs[server.id] = scope.launch {
+        lateinit var job: Job
+        job = scope.launch {
             val state = try {
                 val client = McpClient(server, authorizerFor(server), httpClients::current)
                 McpServerState.Ready(client.listTools().map { McpTool(server.name, it, client, attachments, prompts) })
@@ -91,32 +92,49 @@ class McpToolbox(
                 Log.w(TAG, "MCP server ${server.name} failed to load", e)
                 McpServerState.Failed(e.message ?: e.javaClass.simpleName)
             }
-            _states.update { if (it.containsKey(server.id)) it + (server.id to state) else it }
+            if (isCurrentJob(server.id, job)) {
+                _states.update { if (it.containsKey(server.id)) it + (server.id to state) else it }
+            }
         }
+        jobs[server.id] = job
     }
+
+    @Synchronized
+    private fun isCurrentJob(serverId: String, job: Job): Boolean = jobs[serverId] === job
 
     private inner class SessionAuthorizer(private val server: McpServer) : McpAuthorizer {
         private val refreshLock = Mutex()
 
         override suspend fun authorization(): String? {
             val session = sessions[server.id] ?: server.oauth ?: return null
-            val expiresAt = session.expiresAt
-            if (expiresAt != null && System.currentTimeMillis() > expiresAt - EXPIRY_MARGIN_MS) refresh()
+            if (isExpiring(session)) refresh(failedAccessToken = session.accessToken)
             return (sessions[server.id] ?: session).accessToken.takeIf { it.isNotEmpty() }?.let { "Bearer $it" }
         }
 
-        override suspend fun refresh(): Boolean = refreshLock.withLock {
+        override suspend fun refresh(): Boolean = refresh(failedAccessToken = null)
+
+        private suspend fun refresh(failedAccessToken: String?): Boolean = refreshLock.withLock {
             val session = sessions[server.id] ?: server.oauth ?: return@withLock false
+            if (failedAccessToken != null && session.accessToken != failedAccessToken && !isExpiring(session)) {
+                return@withLock true
+            }
             if (session.refreshToken == null) return@withLock false
             try {
                 val renewed = oauth.refresh(session, server.url.trim())
                 sessions[server.id] = renewed
                 saveSession(server.id, renewed)
                 true
-            } catch (e: IOException) {
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
                 Log.w(TAG, "Token refresh for ${server.name} failed", e)
                 false
             }
+        }
+
+        private fun isExpiring(session: McpOAuthSession): Boolean {
+            val expiresAt = session.expiresAt ?: return false
+            return System.currentTimeMillis() > expiresAt - EXPIRY_MARGIN_MS
         }
     }
 
@@ -128,7 +146,7 @@ class McpToolbox(
 
     private companion object {
         const val TAG = "McpToolbox"
-        const val SETTLE_TIMEOUT_MS = 15_000L
+        const val SETTLE_TIMEOUT_MS = 5_000L
         const val EXPIRY_MARGIN_MS = 60_000L
     }
 }

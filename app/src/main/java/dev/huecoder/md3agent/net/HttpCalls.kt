@@ -70,7 +70,23 @@ suspend fun OkHttpClient.fetchToFile(request: Request, target: File, maxBytes: L
                             if (!it.isSuccessful) throw HttpStatusException(it.code, readCapped(it).take(ERROR_EXCERPT_CHARS))
                             val length = it.body.contentLength()
                             if (length > maxBytes) throw IOException("Response is larger than $maxBytes bytes")
-                            target.sink().buffer().use { sink -> sink.writeAll(it.body.source()) }
+                            val source = it.body.source()
+                            var written = 0L
+                            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                            try {
+                                target.outputStream().use { out ->
+                                    while (true) {
+                                        val read = source.read(buffer)
+                                        if (read < 0) break
+                                        written += read
+                                        if (written > maxBytes) throw IOException("Response is larger than $maxBytes bytes")
+                                        out.write(buffer, 0, read)
+                                    }
+                                }
+                            } catch (e: Throwable) {
+                                target.delete()
+                                throw e
+                            }
                             target
                         }
                     }

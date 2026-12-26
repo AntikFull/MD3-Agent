@@ -81,11 +81,15 @@ class MemoryStore(
     private suspend fun withEmbeddings(memories: List<MemoryEntity>, settings: MemorySettings): List<MemoryEntity> {
         val stale = memories.filter { it.embedding == null || it.embeddingModel != settings.embeddingSignature }
         if (stale.isEmpty()) return memories
-        val vectors = embeddings.embed(stale.map(::embeddingText), EmbeddingPurpose.DOCUMENT, settings)
-        val refreshed = stale.zip(vectors).associate { (memory, vector) ->
-            memory.id to memory.copy(embedding = VectorCodec.encode(vector), embeddingModel = settings.embeddingSignature)
+        val refreshed = HashMap<String, MemoryEntity>(stale.size)
+        stale.chunked(EMBEDDING_BATCH_SIZE).forEach { batch ->
+            val vectors = embeddings.embed(batch.map(::embeddingText), EmbeddingPurpose.DOCUMENT, settings)
+            batch.zip(vectors).forEach { (memory, vector) ->
+                val updated = memory.copy(embedding = VectorCodec.encode(vector), embeddingModel = settings.embeddingSignature)
+                refreshed[memory.id] = updated
+                dao.upsert(updated)
+            }
         }
-        refreshed.values.forEach { dao.upsert(it) }
         return memories.map { refreshed[it.id] ?: it }
     }
 
@@ -119,6 +123,7 @@ class MemoryStore(
         const val MAX_TITLE = 120
         const val MAX_INSTANT_CONTENT = 600
         const val MAX_CONTENT = 4_000
+        private const val EMBEDDING_BATCH_SIZE = 64
         private const val TAG = "MemoryStore"
         private const val PROBE_TEXT = "ping"
         private const val ID_LENGTH = 5

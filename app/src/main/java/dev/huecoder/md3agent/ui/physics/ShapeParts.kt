@@ -6,9 +6,6 @@ import androidx.graphics.shapes.RoundedPolygon
 import dev.huecoder.md3agent.data.settings.AgentShape
 import dev.huecoder.md3agent.ui.avatar.BotGeometry
 import dev.huecoder.md3agent.ui.avatar.polygon
-import org.dyn4j.geometry.Polygon
-import org.dyn4j.geometry.Vector2
-import org.dyn4j.geometry.decompose.Bayazit
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -24,12 +21,50 @@ object ShapeParts {
         return counterClockwise(spaced(flattened))
     }
 
-    fun decompose(outline: List<Offset>): List<List<Offset>> = mergeConvex(
-        Bayazit().decompose(outline.map { Vector2(it.x.toDouble(), it.y.toDouble()) })
-            .map { convex -> (convex as Polygon).vertices.map { Offset(it.x.toFloat(), it.y.toFloat()) } },
-    )
+    fun decompose(outline: List<Offset>): List<List<Offset>> {
+        val ccw = counterClockwise(spaced(outline))
+        if (ccw.size < MIN_CORNERS) return emptyList()
+        val triangles = earClip(ccw)
+        return mergeConvex(triangles)
+    }
 
     fun area(points: List<Offset>): Float = abs(signedArea(points))
+
+    private fun earClip(polygon: List<Offset>): List<List<Offset>> {
+        val remaining = polygon.toMutableList()
+        val triangles = ArrayList<List<Offset>>(maxOf(1, polygon.size - 2))
+        var guard = remaining.size * remaining.size
+        while (remaining.size > MIN_CORNERS && guard-- > 0) {
+            var clipped = false
+            for (i in remaining.indices) {
+                val prev = remaining[(i + remaining.size - 1) % remaining.size]
+                val curr = remaining[i]
+                val next = remaining[(i + 1) % remaining.size]
+                if (turn(prev, curr, next) <= EPSILON) continue
+                val isEar = remaining.indices.all { j ->
+                    if (j == i || j == (i + remaining.size - 1) % remaining.size || j == (i + 1) % remaining.size) {
+                        true
+                    } else {
+                        !pointInTriangle(remaining[j], prev, curr, next)
+                    }
+                }
+                if (isEar) {
+                    triangles += listOf(prev, curr, next)
+                    remaining.removeAt(i)
+                    clipped = true
+                    break
+                }
+            }
+            if (!clipped) break
+        }
+        if (remaining.size == MIN_CORNERS && turn(remaining[0], remaining[1], remaining[2]) > EPSILON) {
+            triangles += remaining.toList()
+        }
+        return triangles
+    }
+
+    private fun pointInTriangle(p: Offset, a: Offset, b: Offset, c: Offset): Boolean =
+        turn(a, b, p) >= -EPSILON && turn(b, c, p) >= -EPSILON && turn(c, a, p) >= -EPSILON
 
     private fun flatten(cubic: Cubic, depth: Int, into: MutableList<Offset>) {
         if (depth >= MAX_SPLIT_DEPTH || cubic.isFlat()) {
@@ -112,9 +147,10 @@ object ShapeParts {
         return twice / 2f
     }
 
-    private const val FLATNESS = 0.0009f
+    private const val FLATNESS = 0.0018f
     private const val MIN_EDGE = 0.0001f
     private const val FLAT_CORNER = 1e-7f
+    private const val EPSILON = 1e-8f
     private const val MIN_CORNERS = 3
     private const val MAX_SPLIT_DEPTH = 12
     private const val HALF = 0.5f

@@ -34,6 +34,7 @@ class SecretCipher(private val keyAlias: String = DEFAULT_KEY_ALIAS) : TextCiphe
         return String(cipher.doFinal(cipherText), Charsets.UTF_8)
     }
 
+    @Synchronized
     private fun loadOrCreateKey(): SecretKey {
         val keyStore = KeyStore.getInstance(KEYSTORE).apply { load(null) }
         (keyStore.getKey(keyAlias, null) as? SecretKey)?.let { return it }

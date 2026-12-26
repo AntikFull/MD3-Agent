@@ -8,6 +8,7 @@ import dev.huecoder.md3agent.tools.ToolArgumentException
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Request
+import java.net.InetAddress
 
 data class FetchedPage(val title: String?, val text: String)
 
@@ -19,8 +20,23 @@ class PageFetcher(private val httpClients: HttpClientProvider) {
     }
 
     private suspend fun direct(url: HttpUrl): FetchedPage {
+        ensurePublicAddress(url)
         val request = Request.Builder().url(url).header("Accept", "text/html,text/plain;q=0.9,*/*;q=0.5").build()
         return pageOf(httpClients.current().fetchText(request))
+    }
+
+    private fun ensurePublicAddress(url: HttpUrl) {
+        val host = url.host
+        if (host.equals("localhost", ignoreCase = true) || host.endsWith(".local", ignoreCase = true)) {
+            throw ToolArgumentException("Refusing to fetch local address: $host")
+        }
+        val literal = runCatching {
+            val isIp = host.all { it.isDigit() || it == '.' || it == ':' || it in 'a'..'f' || it in 'A'..'F' } && ('.' in host || ':' in host)
+            if (isIp) InetAddress.getByName(host) else null
+        }.getOrNull()
+        if (literal != null && (literal.isLoopbackAddress || literal.isSiteLocalAddress || literal.isLinkLocalAddress || literal.isAnyLocalAddress || literal.isMulticastAddress)) {
+            throw ToolArgumentException("Refusing to fetch private or local address: $host")
+        }
     }
 
     private suspend fun throughReader(template: String, apiKey: String, url: HttpUrl): FetchedPage {

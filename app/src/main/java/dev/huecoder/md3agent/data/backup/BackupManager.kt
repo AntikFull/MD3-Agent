@@ -4,6 +4,8 @@ import android.content.Context
 import android.net.Uri
 import dev.huecoder.md3agent.data.attachments.Attachment
 import dev.huecoder.md3agent.data.attachments.AttachmentStore
+import androidx.room.withTransaction
+import dev.huecoder.md3agent.data.db.AppDatabase
 import dev.huecoder.md3agent.data.db.ChatDao
 import dev.huecoder.md3agent.data.db.ChatEntity
 import dev.huecoder.md3agent.data.db.FolderDao
@@ -87,6 +89,7 @@ class BackupManager(
     private val settings: SettingsRepository,
     private val attachments: AttachmentStore,
     private val skills: SkillStore,
+    private val database: AppDatabase? = null,
 ) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
@@ -123,11 +126,13 @@ class BackupManager(
         val memories = readable.flatMap { it.file.memories }.groupBy { it.id }.map { (_, versions) -> versions.maxBy { it.updatedAt } }
         val folders = readable.flatMap { it.file.folders }.associateBy { it.id }.values.toList()
         val settingsFile = readable.lastOrNull { it.file.settings != null }?.file
-        val freshChats = chats.filter { bundle -> chatDao.get(bundle.chat.id).let { it == null || it.updatedAt < bundle.chat.updatedAt } }
-        val freshMemories = memories.filter { memory -> memoryDao.get(memory.id).let { it == null || it.updatedAt < memory.updatedAt } }
+        val existingChats = chatDao.all().associateBy { it.id }
+        val existingMemories = memoryDao.all().associateBy { it.id }
+        val freshChats = chats.filter { bundle -> existingChats[bundle.chat.id].let { it == null || it.updatedAt < bundle.chat.updatedAt } }
+        val freshMemories = memories.filter { memory -> existingMemories[memory.id].let { it == null || it.updatedAt < memory.updatedAt } }
         BackupPlan(
-            chats = change(chats.size, freshChats) { chatDao.get(it.chat.id) != null },
-            memories = change(memories.size, freshMemories) { memoryDao.get(it.id) != null },
+            chats = change(chats.size, freshChats) { it.chat.id in existingChats },
+            memories = change(memories.size, freshMemories) { it.id in existingMemories },
             settings = settingsFile != null,
             attachments = readable.sumOf { it.attachments },
             skills = readable.flatMap { it.skills }.toSet().size,
@@ -144,9 +149,12 @@ class BackupManager(
     }
 
     suspend fun apply(plan: BackupPlan) = withContext(Dispatchers.IO) {
-        plan.content.folders.forEach { folderDao.upsert(it) }
-        plan.content.chats.forEach { messageDao.replace(it.chat, it.messages) }
-        plan.content.memories.forEach { memoryDao.upsert(it) }
+        suspend fun writeDb() {
+            plan.content.folders.forEach { folderDao.upsert(it) }
+            plan.content.chats.forEach { messageDao.replace(it.chat, it.messages) }
+            plan.content.memories.forEach { memoryDao.upsert(it) }
+        }
+        if (database != null) database.withTransaction { writeDb() } else writeDb()
         plan.content.settings?.let { settings.restore(it, fillSecrets = !plan.content.secrets) }
         plan.archives.forEach(::copyFiles)
     }
@@ -173,7 +181,7 @@ class BackupManager(
             input.mark(ZIP_MAGIC.size)
             val head = ByteArray(ZIP_MAGIC.size).also { input.read(it) }
             input.reset()
-            if (head.contentEquals(ZIP_MAGIC)) readZip(input) else Parsed(decode(input.readBytes()), archive = false)
+            if (head.contentEquals(ZIP_MAGIC)) readZip(input) else Parsed(decode(readBounded(input, MAX_BACKUP_JSON_BYTES)), archive = false)
         }
     }
 
@@ -181,10 +189,16 @@ class BackupManager(
         var file: BackupFile? = null
         var attachmentCount = 0
         val skillNames = mutableSetOf<String>()
+        var totalBytes = 0L
         val zip = ZipInputStream(input)
         generateSequence { zip.nextEntry }.filterNot { it.isDirectory }.forEach { entry ->
             when {
-                entry.name == BACKUP_JSON -> file = decode(zip.readBytes())
+                entry.name == BACKUP_JSON -> {
+                    val bytes = readBounded(zip, MAX_BACKUP_JSON_BYTES)
+                    totalBytes += bytes.size
+                    check(totalBytes <= MAX_TOTAL_BACKUP_BYTES) { throw BackupException("Backup archive exceeds size limit") }
+                    file = decode(bytes)
+                }
                 entry.name.startsWith(ATTACHMENTS_DIR) -> attachmentCount++
                 entry.name.startsWith(SKILLS_DIR) -> skillNames += entry.name.removePrefix(SKILLS_DIR).substringBefore('/')
             }
@@ -205,15 +219,19 @@ class BackupManager(
     private fun copyFiles(uri: Uri) {
         val stream = context.contentResolver.openInputStream(uri) ?: return
         val bundles = mutableMapOf<String, MutableMap<String, ByteArray>>()
+        var totalBytes = 0L
         ZipInputStream(stream.buffered()).use { zip ->
             generateSequence { zip.nextEntry }.filterNot { it.isDirectory }.forEach { entry ->
                 when {
-                    entry.name.startsWith(ATTACHMENTS_DIR) -> copyAttachment(entry.name.removePrefix(ATTACHMENTS_DIR), zip)
+                    entry.name.startsWith(ATTACHMENTS_DIR) -> totalBytes += copyAttachment(entry.name.removePrefix(ATTACHMENTS_DIR), zip, MAX_TOTAL_BACKUP_BYTES - totalBytes)
                     entry.name.startsWith(SKILLS_DIR) -> {
                         val relative = entry.name.removePrefix(SKILLS_DIR)
                         val name = relative.substringBefore('/')
                         if (SkillFrontmatter.isValidName(name) && relative.contains('/')) {
-                            bundles.getOrPut(name) { mutableMapOf() }[relative.substringAfter('/')] = zip.readBytes()
+                            val bytes = readBounded(zip, MAX_SKILL_FILE_BYTES)
+                            totalBytes += bytes.size
+                            if (totalBytes > MAX_TOTAL_BACKUP_BYTES) throw BackupException("Backup archive exceeds size limit")
+                            bundles.getOrPut(name) { mutableMapOf() }[relative.substringAfter('/')] = bytes
                         }
                     }
                 }
@@ -222,10 +240,43 @@ class BackupManager(
         bundles.forEach { (name, files) -> skills.install(SkillBundle(name, name, "", files)) }
     }
 
-    private fun copyAttachment(name: String, source: InputStream) {
-        if (name.isEmpty() || '/' in name || name == "..") return
+    private fun copyAttachment(name: String, source: InputStream, remainingBytes: Long): Long {
+        if (name.isEmpty() || '/' in name || '\\' in name || name == "." || name == "..") return 0L
         val target = File(attachments.directory, name)
-        if (!target.exists()) target.outputStream().use { source.copyTo(it) }
+        if (target.exists()) return 0L
+        val limit = minOf(MAX_ATTACHMENT_BYTES, remainingBytes)
+        if (limit <= 0L) throw BackupException("Backup archive exceeds size limit")
+        var written = 0L
+        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+        try {
+            target.outputStream().use { out ->
+                while (true) {
+                    val read = source.read(buffer)
+                    if (read < 0) break
+                    written += read
+                    if (written > limit) throw BackupException("Backup attachment exceeds size limit")
+                    out.write(buffer, 0, read)
+                }
+            }
+        } catch (e: Throwable) {
+            target.delete()
+            throw e
+        }
+        return written
+    }
+
+    private fun readBounded(source: InputStream, limitBytes: Long): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+        var total = 0L
+        while (true) {
+            val read = source.read(buffer)
+            if (read < 0) break
+            total += read
+            if (total > limitBytes) throw BackupException("Backup entry exceeds size limit")
+            out.write(buffer, 0, read)
+        }
+        return out.toByteArray()
     }
 
     private class Parsed(
@@ -239,6 +290,10 @@ class BackupManager(
         const val BACKUP_JSON = "backup.json"
         const val ATTACHMENTS_DIR = "attachments/"
         const val SKILLS_DIR = "skills/"
+        const val MAX_BACKUP_JSON_BYTES = 64L * 1024L * 1024L
+        const val MAX_SKILL_FILE_BYTES = 8L * 1024L * 1024L
+        const val MAX_ATTACHMENT_BYTES = 64L * 1024L * 1024L
+        const val MAX_TOTAL_BACKUP_BYTES = 512L * 1024L * 1024L
         val ZIP_MAGIC = byteArrayOf('P'.code.toByte(), 'K'.code.toByte())
     }
 }

@@ -57,7 +57,7 @@ class ProviderEndpoint(private val provider: ProviderProfile) {
 
 sealed class ProviderException(message: String, cause: Throwable? = null) : Exception(message, cause) {
     class InvalidConfiguration(message: String) : ProviderException(message)
-    class Http(val code: Int, message: String) : ProviderException(message)
+    class Http(val code: Int, message: String, val retryAfterMs: Long? = null) : ProviderException(message)
     class Network(cause: Throwable, val kind: NetworkFailureKind = NetworkFailureKind.of(cause)) : ProviderException(cause.message ?: "Network error", cause)
     class MalformedResponse(message: String) : ProviderException(message)
 }

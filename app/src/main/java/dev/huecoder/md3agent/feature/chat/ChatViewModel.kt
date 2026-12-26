@@ -166,9 +166,10 @@ class ChatViewModel(
                     ChatUiState(agentId = agent.id, agentName = agent.name).withChatSettings(current.chat).withSelection(chosen ?: current.activeSelection, current.chat)
                 }
             } else {
-                combine(chats.observeChat(id), chats.observeBranch(id), runner.drafts, appSettings, pendingFocus) { chat, branch, drafts, current, focus ->
+                val chatDraft = runner.drafts.map { it[id] }.distinctUntilChanged()
+                combine(chats.observeChat(id), chats.observeBranch(id), chatDraft, appSettings, pendingFocus) { chat, branch, draft, current, focus ->
                     val agent = current.agents.forChat(chat?.agentId)
-                    buildState(id, chat, branch, drafts[id], focus)
+                    buildState(id, chat, branch, draft, focus)
                         .copy(agentId = agent.id, agentName = agent.name)
                         .withChatSettings(current.chat)
                         .copy(canSpeak = current.voice.hasProviders)

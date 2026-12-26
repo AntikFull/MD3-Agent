@@ -15,13 +15,13 @@ class ReplyRetryTest {
     private fun network(kind: NetworkFailureKind) = ProviderException.Network(IOException("boom"), kind)
 
     @Test
-    fun `a dropped stream is retried up to ten times`() {
+    fun `a dropped stream is retried up to six times`() {
         val failure = network(NetworkFailureKind.DROPPED)
 
         assertNotNull(ReplyRetry.plan(failure, 1))
-        assertNotNull(ReplyRetry.plan(failure, 10))
-        assertNull(ReplyRetry.plan(failure, 11))
-        assertEquals(10, ReplyRetry.plan(failure, 1)?.limit)
+        assertNotNull(ReplyRetry.plan(failure, 6))
+        assertNull(ReplyRetry.plan(failure, 7))
+        assertEquals(6, ReplyRetry.plan(failure, 1)?.limit)
     }
 
     @Test
@@ -39,7 +39,16 @@ class ReplyRetryTest {
 
     @Test
     fun `a spent quota or a rejected request stops at once`() {
-        listOf(400, 401, 402, 403, 404, 413, 422, 429).forEach { code -> assertNull("HTTP $code", ReplyRetry.plan(http(code), 1)) }
+        listOf(400, 401, 402, 403, 404, 413, 422).forEach { code -> assertNull("HTTP $code", ReplyRetry.plan(http(code), 1)) }
+        assertNull(ReplyRetry.plan(http(429, "You exceeded your current quota"), 1))
+    }
+
+    @Test
+    fun `transient rate limit 429 is retried and honors retry-after`() {
+        val plan = ReplyRetry.plan(ProviderException.Http(429, "HTTP 429: Too Many Requests", retryAfterMs = 12_000L), 1)
+        assertNotNull(plan)
+        assertEquals(12_000L, plan?.delayMs)
+        assertEquals(ReplyRetry.MAX_ATTEMPTS_RATE_LIMIT, plan?.limit)
     }
 
     @Test

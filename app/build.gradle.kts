@@ -18,11 +18,11 @@ android {
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "dev.huecoder.md3agent"
+        applicationId = "dev.huecoder.md3agent.mod"
         minSdk = 29
         targetSdk = 36
-        versionCode = 15
-        versionName = "0.9.9"
+        versionCode = 16
+        versionName = "0.9.9-mod.1"
 
         ndk { abiFilters += "arm64-v8a" }
     }
@@ -120,7 +120,6 @@ dependencies {
     implementation(libs.coil.gif)
     implementation(libs.shizuku.api)
     implementation(libs.shizuku.provider)
-    implementation(libs.dyn4j)
 
     testImplementation(libs.junit)
     testImplementation(libs.okhttp.mockwebserver)

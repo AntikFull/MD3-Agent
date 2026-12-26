@@ -33,16 +33,16 @@ object NotificationIds {
 
 object AppNotifications {
     const val TAG = "Notifications"
-    const val ACTION_APPROVAL = "dev.huecoder.md3agent.action.APPROVAL"
+    const val ACTION_APPROVAL = "dev.huecoder.md3agent.mod.action.APPROVAL"
     const val EXTRA_CHAT_ID = "dev.huecoder.md3agent.extra.NOTIFICATION_CHAT_ID"
     const val EXTRA_CALL_ID = "dev.huecoder.md3agent.extra.NOTIFICATION_CALL_ID"
     const val EXTRA_DECISION = "dev.huecoder.md3agent.extra.NOTIFICATION_DECISION"
-    const val ACTION_ANSWER = "dev.huecoder.md3agent.action.ANSWER"
+    const val ACTION_ANSWER = "dev.huecoder.md3agent.mod.action.ANSWER"
     const val EXTRA_PROMPT_ID = "dev.huecoder.md3agent.extra.NOTIFICATION_PROMPT_ID"
     const val EXTRA_ANSWER = "dev.huecoder.md3agent.extra.NOTIFICATION_ANSWER"
     const val REPLY_KEY = "typed_answer"
-    private const val APPROVAL_URI = "md3agent://approval/"
-    private const val ANSWER_URI = "md3agent://answer/"
+    private const val APPROVAL_URI = "md3agentmod://approval/"
+    private const val ANSWER_URI = "md3agentmod://answer/"
 
     fun registerChannels(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return

@@ -147,11 +147,14 @@ class AppContainer(context: Context) {
     val attachments = AttachmentStore(context, imageQuality = imageQuality)
     val chats = ChatRepository(database.chatDao(), database.messageDao(), database.folderDao(), attachments, ChatDrafts(appContext), forgetChanges = { fileHistory.forget(it) })
     private val incognitoDirectory = File(appContext.cacheDir, INCOGNITO_DIR)
-    private val incognitoDatabase = AppDatabase.buildInMemory(context)
-    private val incognitoAttachments = AttachmentStore(appContext, incognitoDirectory, imageQuality)
-    private val incognitoChats = ChatRepository(
-        incognitoDatabase.chatDao(), incognitoDatabase.messageDao(), incognitoDatabase.folderDao(), incognitoAttachments, ChatDrafts(appContext, persisted = false),
-    )
+    private val incognitoDatabaseLazy = lazy { AppDatabase.buildInMemory(appContext) }
+    private val incognitoAttachmentsLazy = lazy { AttachmentStore(appContext, incognitoDirectory, imageQuality) }
+    private val incognitoChatsLazy = lazy {
+        val db = incognitoDatabaseLazy.value
+        ChatRepository(
+            db.chatDao(), db.messageDao(), db.folderDao(), incognitoAttachmentsLazy.value, ChatDrafts(appContext, persisted = false),
+        )
+    }
     val searchHistory = SearchHistory(appContext)
     val reminders = ReminderRepository(database.reminderDao(), ReminderAlarms(appContext))
     val memories = MemoryStore(database.memoryDao(), EmbeddingClient(httpClients), settings.settings.map { it.tools.memory })
@@ -165,7 +168,7 @@ class AppContainer(context: Context) {
     val skills = SkillStore(File(appContext.filesDir, SKILLS_DIR))
     val skillInstaller = SkillInstaller(httpClients, skills)
     val skillSearch = SkillSearchClient(httpClients)
-    val backup = BackupManager(appContext, database.chatDao(), database.messageDao(), database.folderDao(), database.memoryDao(), settings, attachments, skills)
+    val backup = BackupManager(appContext, database.chatDao(), database.messageDao(), database.folderDao(), database.memoryDao(), settings, attachments, skills, database)
     val completions = ChatCompletionClient(httpClients, health.streamDiagnostics(), chatGptAuthorizer)
     val modelCatalogClient = ModelCatalogClient(httpClients, chatGptAuthorizer)
     val voiceList = VoiceListClient(httpClients)
@@ -279,13 +282,24 @@ class AppContainer(context: Context) {
         modelCatalog, GeneratedImages(attachments, httpClients), memories, skills, applicationScope, deviceLock,
     )
 
-    private val incognitoConversations = ConversationRunner(
-        incognitoChats, settings, completions, systemPrompt, tools, incognitoAttachments, approvals, prompts,
-        modelCatalog, GeneratedImages(incognitoAttachments, httpClients), memories, skills, applicationScope, deviceLock, incognito = true,
-    )
+    private val incognitoConversationsLazy = lazy {
+        val incAttachments = incognitoAttachmentsLazy.value
+        ConversationRunner(
+            incognitoChatsLazy.value, settings, completions, systemPrompt, tools, incAttachments, approvals, prompts,
+            modelCatalog, GeneratedImages(incAttachments, httpClients), memories, skills, applicationScope, deviceLock, incognito = true,
+        ).also { runner ->
+            observePhoneSession(runner)
+            observeBackgroundWork(runner)
+        }
+    }
+
+    fun cancelIncognitoIfCreated() {
+        if (incognitoConversationsLazy.isInitialized()) incognitoConversationsLazy.value.cancelAll()
+    }
 
     fun chatSpace(incognito: Boolean): ChatSpace =
-        if (incognito) ChatSpace(incognitoChats, incognitoConversations, incognitoAttachments) else ChatSpace(chats, conversations, attachments)
+        if (incognito) ChatSpace(incognitoChatsLazy.value, incognitoConversationsLazy.value, incognitoAttachmentsLazy.value)
+        else ChatSpace(chats, conversations, attachments)
 
     init {
         applicationScope.launch {
@@ -294,24 +308,43 @@ class AppContainer(context: Context) {
         applicationScope.launch {
             settings.settings.map { it.tools.phoneUse }.distinctUntilChanged().collect { phoneControl.session.settings.value = it }
         }
-        applicationScope.launch {
-            conversations.drafts.collect { drafts ->
-                drafts.forEach { (chatId, draft) ->
-                    val awaiting = draft.toolCalls.firstOrNull { it.id == draft.awaitingCallId }
-                    if (awaiting != null && awaiting.drivesPhone()) phoneControl.session.begin(chatId)
-                }
-                val active = phoneControl.session.chatId.value
-                if (active != null && active !in drafts) phoneControl.session.end()
-            }
-        }
-        listOf(conversations, incognitoConversations).forEach { runner ->
-            applicationScope.launch {
-                runner.activity.map { it.isNotEmpty() }.distinctUntilChanged().collect { busy ->
-                    if (busy) withContext(Dispatchers.Main) { BackgroundWorkService.start(appContext) }
-                }
-            }
-        }
+        observePhoneSession(conversations)
+        observeBackgroundWork(conversations)
         applicationScope.launch(Dispatchers.IO) { incognitoDirectory.deleteRecursively() }
+    }
+
+    private fun observePhoneSession(runner: ConversationRunner) {
+        applicationScope.launch {
+            runner.drafts
+                .map { drafts ->
+                    drafts.mapNotNull { (chatId, draft) ->
+                        val awaiting = draft.awaitingCallId ?: return@mapNotNull null
+                        chatId to awaiting
+                    }.toMap()
+                }
+                .distinctUntilChanged()
+                .collect { awaitingByChat ->
+                    val drafts = runner.drafts.value
+                    awaitingByChat.forEach { (chatId, awaitingId) ->
+                        val awaiting = drafts[chatId]?.toolCalls?.firstOrNull { it.id == awaitingId }
+                        if (awaiting != null && awaiting.drivesPhone()) phoneControl.session.begin(chatId)
+                    }
+                    val active = phoneControl.session.chatId.value
+                    val stillActive = active != null && (
+                        active in conversations.drafts.value ||
+                            (incognitoConversationsLazy.isInitialized() && active in incognitoConversationsLazy.value.drafts.value)
+                        )
+                    if (active != null && !stillActive) phoneControl.session.end()
+                }
+        }
+    }
+
+    private fun observeBackgroundWork(runner: ConversationRunner) {
+        applicationScope.launch {
+            runner.activity.map { it.isNotEmpty() }.distinctUntilChanged().collect { busy ->
+                if (busy) withContext(Dispatchers.Main) { BackgroundWorkService.start(appContext) }
+            }
+        }
     }
 
     private fun ToolCall.drivesPhone(): Boolean = name in PHONE_TOOLS || (name == RunPythonTool.NAME && runCatching { RunPythonTool.usesPhone(Json.parseToJsonElement(arguments).jsonObject) }.getOrDefault(false))

@@ -12,7 +12,7 @@ import java.io.IOException
 
 sealed interface UpdateStatus {
     data class UpToDate(val latest: String) : UpdateStatus
-    data class Available(val version: String, val pageUrl: String, val apkUrl: String?) : UpdateStatus
+    data class Available(val version: String, val pageUrl: String, val apkUrl: String?, val apkSha256: String? = null) : UpdateStatus
     data object NotPublished : UpdateStatus
     data object Unreachable : UpdateStatus
 }
@@ -34,8 +34,9 @@ class UpdateChecker(private val http: HttpClientProvider, installedVersion: Stri
         }
         val latest = AppVersion.parse(release.tag) ?: return UpdateStatus.Unreachable
         if (installed != null && latest <= installed) return UpdateStatus.UpToDate(latest.label)
-        val apk = release.assets.firstOrNull { it.name.endsWith(APK_SUFFIX) }?.downloadUrl
-        return UpdateStatus.Available(latest.label, release.pageUrl, apk)
+        val apkAsset = release.assets.firstOrNull { it.name.endsWith(APK_SUFFIX) }
+        val sha256 = apkAsset?.digest?.removePrefix(SHA256_PREFIX)?.takeIf { it.length == SHA256_HEX_LENGTH && it.all(Char::isLetterOrDigit) }?.lowercase()
+        return UpdateStatus.Available(latest.label, release.pageUrl, apkAsset?.downloadUrl, sha256)
     }
 
     @Serializable
@@ -46,7 +47,11 @@ class UpdateChecker(private val http: HttpClientProvider, installedVersion: Stri
     )
 
     @Serializable
-    private data class Asset(val name: String, @SerialName("browser_download_url") val downloadUrl: String)
+    private data class Asset(
+        val name: String,
+        @SerialName("browser_download_url") val downloadUrl: String,
+        val digest: String? = null,
+    )
 
     companion object {
         const val REPOSITORY_URL = "https://github.com/huecoder/md3-agent"
@@ -54,5 +59,7 @@ class UpdateChecker(private val http: HttpClientProvider, installedVersion: Stri
         private const val GITHUB_JSON = "application/vnd.github+json"
         private const val HTTP_NOT_FOUND = 404
         private const val APK_SUFFIX = ".apk"
+        private const val SHA256_PREFIX = "sha256:"
+        private const val SHA256_HEX_LENGTH = 64
     }
 }

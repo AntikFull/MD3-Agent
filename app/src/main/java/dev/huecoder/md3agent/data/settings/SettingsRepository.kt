@@ -43,6 +43,9 @@ class SettingsRepository(
     private val providersCache = LastDecoded<List<ProviderProfile>>()
     private val toolsCache = LastDecoded<ToolSettings>()
     private val voiceCache = LastDecoded<VoiceSettings>()
+    private val unreadableKeys = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    val hasDecryptError: Boolean get() = unreadableKeys.isNotEmpty()
 
     val settings: Flow<AppSettings> = store.data
         .map(::toAppSettings)
@@ -71,6 +74,7 @@ class SettingsRepository(
             if (name.endsWith(ENCRYPTED_SUFFIX)) {
                 val current = prefs[key]?.let { runCatching { cipher.decrypt(it) }.getOrNull() }
                 prefs[key] = cipher.encrypt(if (fillSecrets) SecretFields.fill(value, current) else value)
+                unreadableKeys.remove(name)
             } else {
                 prefs[key] = value
             }
@@ -116,6 +120,7 @@ class SettingsRepository(
 
     suspend fun updateTools(transform: (ToolSettings) -> ToolSettings) = store.edit { prefs ->
         val updated = transform(decodeTools(prefs[Keys.TOOLS_ENCRYPTED]))
+        if (Keys.TOOLS_ENCRYPTED.name in unreadableKeys) return@edit
         prefs[Keys.TOOLS_ENCRYPTED] = cipher.encrypt(json.encodeToString(ToolSettings.serializer(), updated))
     }
 
@@ -131,6 +136,7 @@ class SettingsRepository(
 
     suspend fun updateVoice(transform: (VoiceSettings) -> VoiceSettings) = store.edit { prefs ->
         val updated = transform(decodeVoice(prefs))
+        if (Keys.VOICE_ENCRYPTED.name in unreadableKeys) return@edit
         prefs[Keys.VOICE_ENCRYPTED] = cipher.encrypt(json.encodeToString(VoiceSettings.serializer(), updated))
         prefs.remove(Keys.LEGACY_SPEECH)
     }
@@ -160,6 +166,7 @@ class SettingsRepository(
     private suspend fun editProviders(transform: (List<ProviderProfile>) -> List<ProviderProfile>) {
         store.edit { prefs ->
             val updated = transform(decodeProviders(prefs[Keys.PROVIDERS_ENCRYPTED]))
+            if (Keys.PROVIDERS_ENCRYPTED.name in unreadableKeys) return@edit
             prefs[Keys.PROVIDERS_ENCRYPTED] = cipher.encrypt(json.encodeToString(providerListSerializer, updated))
         }
     }
@@ -200,14 +207,21 @@ class SettingsRepository(
     }
 
     private fun decodeProviders(encrypted: String?): List<ProviderProfile> {
-        if (encrypted == null) return emptyList()
+        if (encrypted == null) {
+            unreadableKeys.remove(Keys.PROVIDERS_ENCRYPTED.name)
+            return emptyList()
+        }
         return try {
-            providersCache.of(encrypted) { json.decodeFromString(providerListSerializer, cipher.decrypt(it)) }
+            providersCache.of(encrypted) { json.decodeFromString(providerListSerializer, cipher.decrypt(it)) }.also {
+                unreadableKeys.remove(Keys.PROVIDERS_ENCRYPTED.name)
+            }
         } catch (e: GeneralSecurityException) {
-            Log.e(TAG, "Provider profiles could not be decrypted, starting empty", e)
+            unreadableKeys.add(Keys.PROVIDERS_ENCRYPTED.name)
+            Log.e(TAG, "Provider profiles could not be decrypted, keeping existing data intact", e)
             emptyList()
         } catch (e: SerializationException) {
-            Log.e(TAG, "Provider profiles are corrupted, starting empty", e)
+            unreadableKeys.add(Keys.PROVIDERS_ENCRYPTED.name)
+            Log.e(TAG, "Provider profiles are corrupted, keeping existing data intact", e)
             emptyList()
         }
     }
@@ -230,9 +244,10 @@ class SettingsRepository(
             voiceCache.of(encrypted) {
                 val decoded = decodeOrDefault(cipher.decrypt(it), VoiceSettings.serializer(), VoiceSettings(split = true))
                 if (decoded.split) decoded else decoded.migrated(decodeAgents(prefs).agents.mapNotNull { agent -> agent.voice.providerId }.toSet())
-            }
+            }.also { unreadableKeys.remove(Keys.VOICE_ENCRYPTED.name) }
         } catch (e: GeneralSecurityException) {
-            Log.e(TAG, "Voice settings could not be decrypted, using defaults", e)
+            unreadableKeys.add(Keys.VOICE_ENCRYPTED.name)
+            Log.e(TAG, "Voice settings could not be decrypted, keeping existing data intact", e)
             VoiceSettings(split = true)
         }
     }
@@ -245,11 +260,16 @@ class SettingsRepository(
     }
 
     private fun decodeTools(encrypted: String?): ToolSettings {
-        if (encrypted == null) return ToolSettings()
+        if (encrypted == null) {
+            unreadableKeys.remove(Keys.TOOLS_ENCRYPTED.name)
+            return ToolSettings()
+        }
         return try {
             toolsCache.of(encrypted) { decodeOrDefault(cipher.decrypt(it), ToolSettings.serializer(), ToolSettings()).migrated() }
+                .also { unreadableKeys.remove(Keys.TOOLS_ENCRYPTED.name) }
         } catch (e: GeneralSecurityException) {
-            Log.e(TAG, "Tool settings could not be decrypted, using defaults", e)
+            unreadableKeys.add(Keys.TOOLS_ENCRYPTED.name)
+            Log.e(TAG, "Tool settings could not be decrypted, keeping existing data intact", e)
             ToolSettings()
         }
     }

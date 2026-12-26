@@ -9,7 +9,7 @@ import kotlinx.serialization.json.contentOrNull
 
 object SecretFields {
     private val json = Json
-    private val secretHeader = Regex("(?i)auth|key|token|secret")
+    private val secretHeader = Regex("(?i)auth|key|token|secret|cookie|session|password|bearer|cred")
 
     fun strip(raw: String): String = rewrite(raw, ::stripped)
 
@@ -64,6 +64,15 @@ object SecretFields {
     private fun isSecretString(key: String, value: JsonElement, hideValue: Boolean): Boolean {
         if (value !is JsonPrimitive || !value.isString) return false
         val name = key.lowercase()
-        return "apikey" in name || "secret" in name || name.endsWith("accesstoken") || name.endsWith("refreshtoken") || (hideValue && name == "value")
+        return "apikey" in name ||
+            "secret" in name ||
+            "password" in name ||
+            "privatekey" in name ||
+            "authorization" in name ||
+            name.endsWith("accesstoken") ||
+            name.endsWith("refreshtoken") ||
+            name.endsWith("idtoken") ||
+            name.endsWith("bearertoken") ||
+            (hideValue && name == "value")
     }
 }

@@ -211,8 +211,16 @@ internal class PhoneExecutor(
         return false
     }
 
-    private fun clickableAncestor(node: AccessibilityNodeInfo): AccessibilityNodeInfo? =
-        generateSequence(node) { it.parent }.firstOrNull { it.isClickable || it.isLongClickable }
+    private fun clickableAncestor(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        val visited = HashSet<AccessibilityNodeInfo>()
+        var current: AccessibilityNodeInfo? = node
+        var depth = 0
+        while (current != null && depth++ < MAX_ANCESTOR_DEPTH && visited.add(current)) {
+            if (current.isClickable || current.isLongClickable) return current
+            current = current.parent
+        }
+        return null
+    }
 
     private suspend fun type(service: AccessibilityService, action: PhoneAction.Type, say: String?): ActionResult {
         val caption = caption(say, R.string.phone_use_type, action.text.take(CAPTION_LABEL_CHARS))
@@ -584,6 +592,7 @@ internal class PhoneExecutor(
         private const val MIN_CENTER_REACH = 0.15f
         private const val DRAG_BASE_MS = 300L
         private const val DRAG_PER_POINT_MS = 120L
+        private const val MAX_ANCESTOR_DEPTH = 32
         private val SUBMIT_LABEL = Regex("""(?i)\b(search|send|go|done|submit|enter|ok)\b|найти|поиск|искать|отправить|готово|перейти|далее""")
     }
 }
