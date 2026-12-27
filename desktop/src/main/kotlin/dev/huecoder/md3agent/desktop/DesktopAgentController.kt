@@ -269,7 +269,7 @@ class DesktopAgentController(
                     selectModel(ModelSelection(provider.id, models.first().id))
                 }
             } catch (e: Exception) {
-                _errorMessage.value = "Failed to load models from ${provider.name}: ${e.message ?: e.javaClass.simpleName}"
+                _errorMessage.value = "Не удалось загрузить модели у ${provider.name}: ${e.message ?: e.javaClass.simpleName}"
             } finally {
                 _loadingModels.update { it - provider.id }
             }
@@ -296,11 +296,11 @@ class DesktopAgentController(
         val chat = activeChat() ?: return
         if (_isStreaming.value || _isCompacting.value || chat.messages.size < MIN_MESSAGES_TO_COMPACT) return
         val utilitySelection = _state.value.effectiveUtilitySelection() ?: run {
-            _errorMessage.value = "Select a model first."
+            _errorMessage.value = "Сначала выберите модель в настройках."
             return
         }
         val provider = _state.value.provider(utilitySelection.providerId) ?: run {
-            _errorMessage.value = "Utility provider no longer exists."
+            _errorMessage.value = "Провайдер вспомогательной модели не найден."
             return
         }
         scope.launch {
@@ -308,7 +308,7 @@ class DesktopAgentController(
             try {
                 compactChat(chat.id, provider, utilitySelection.modelId)
             } catch (e: Exception) {
-                _errorMessage.value = "Compaction failed: ${e.message ?: e.javaClass.simpleName}"
+                _errorMessage.value = "Ошибка сжатия контекста: ${e.message ?: e.javaClass.simpleName}"
             } finally {
                 _isCompacting.value = false
             }
@@ -338,7 +338,7 @@ class DesktopAgentController(
         val summary = runSimpleCompletion(
             provider = provider,
             modelId = modelId,
-            systemPrompt = "Summarize the conversation concisely while preserving all key decisions, facts, file paths, code identifiers, and open tasks.",
+            systemPrompt = "Кратко сожми переписку, сохранив все ключевые решения, факты, пути к файлам, имена в коде и открытые задачи. Пиши на языке переписки.",
             userPrompt = transcript,
         ).trim()
         if (summary.isNotEmpty()) {
@@ -358,7 +358,7 @@ class DesktopAgentController(
             val generated = runSimpleCompletion(
                 provider = provider,
                 modelId = utility.modelId,
-                systemPrompt = "Return a short 3-6 word chat title with no quotes, markdown, or trailing punctuation. Match the user's language.",
+                systemPrompt = "Верни короткое название чата из 3–6 слов без кавычек, markdown и точки в конце. Используй язык пользователя.",
                 userPrompt = "User: ${firstUserText.take(600)}\nAssistant: ${firstAssistantText.take(600)}",
             ).lineSequence().firstOrNull().orEmpty().trim().trim('"', '\'', '.', '!', '?').take(60)
             if (generated.isNotBlank()) {
@@ -391,11 +391,11 @@ class DesktopAgentController(
         if ((text.isEmpty() && attachments.isEmpty()) || _isStreaming.value) return
         val snapshot = _state.value
         val selection = snapshot.activeSelection ?: run {
-            _errorMessage.value = "Select a provider and model in Settings first."
+            _errorMessage.value = "Сначала выберите провайдера и модель в настройках."
             return
         }
         val provider = snapshot.provider(selection.providerId) ?: run {
-            _errorMessage.value = "Selected provider no longer exists."
+            _errorMessage.value = "Выбранный провайдер больше не существует."
             return
         }
         val chatId = snapshot.activeChatId ?: return
@@ -544,7 +544,7 @@ class DesktopAgentController(
             _pendingApproval.value = PendingToolApproval(call, deferred)
             val approved = deferred.await()
             if (!approved) {
-                return ToolExecutionResult("User denied tool execution.", isError = true)
+                return ToolExecutionResult("Пользователь отклонил выполнение инструмента.", isError = true)
             }
         }
         val mcpTool = _mcpTools.value.firstOrNull { it.qualifiedName == call.name }

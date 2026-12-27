@@ -32,6 +32,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
+        AppLocale.ensureDefaultRussian(this)
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) consume(intent)
         setContent {

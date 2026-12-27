@@ -51,12 +51,23 @@ object AppLocale {
         store(activity, language)
     }
 
+    fun ensureDefaultRussian(activity: Activity) {
+        val prefs = preferences(activity)
+        if (prefs.getBoolean(KEY_DEFAULT_APPLIED, false)) return
+        prefs.edit().putBoolean(KEY_DEFAULT_APPLIED, true).apply()
+        if (isAuto(activity) && current(activity) != AppLanguage.RUSSIAN) {
+            store(activity, AppLanguage.RUSSIAN)
+        }
+    }
+
     fun choose(activity: Activity, language: AppLanguage) {
+        preferences(activity).edit().putBoolean(KEY_DEFAULT_APPLIED, true).apply()
         if (!isAuto(activity) && current(activity) == language) return
         store(activity, language)
     }
 
     fun useSystem(activity: Activity) {
+        preferences(activity).edit().putBoolean(KEY_DEFAULT_APPLIED, true).apply()
         if (isAuto(activity)) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             activity.getSystemService(LocaleManager::class.java).applicationLocales = LocaleList.getEmptyLocaleList()
@@ -79,4 +90,5 @@ object AppLocale {
 
     private const val PREFERENCES = "app_language"
     private const val KEY_LANGUAGE = "tag"
+    private const val KEY_DEFAULT_APPLIED = "default_ru_applied"
 }

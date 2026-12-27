@@ -84,14 +84,14 @@ private fun RenderMarkdownBlock(block: MarkdownBlock) {
         is MarkdownBlock.Pictures -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             block.pictures.forEach { pic ->
                 Text(
-                    text = "[Image: ${pic.description.ifBlank { pic.url }}]",
+                    text = "[Изображение: ${pic.description.ifBlank { pic.url }}]",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary,
                 )
             }
         }
         is MarkdownBlock.Media -> Text(
-            text = "[Media: ${block.item.location}]",
+            text = "[Медиа: ${block.item.location}]",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.primary,
         )
@@ -136,7 +136,7 @@ private fun DetailsCard(block: MarkdownBlock.Details) {
     ) {
         Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
-                text = "${if (expanded) "▼" else "▶"} ${block.summary ?: "Details"}",
+                text = "${if (expanded) "▼" else "▶"} ${block.summary ?: "Подробности"}",
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.clickable { expanded = !expanded },
@@ -248,7 +248,7 @@ private fun CodeBlockCard(language: String, code: String) {
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(
-                    text = language.ifBlank { "code" },
+                    text = language.ifBlank { "код" },
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontFamily = FontFamily.Monospace,
@@ -261,7 +261,7 @@ private fun CodeBlockCard(language: String, code: String) {
                     },
                     modifier = Modifier.size(24.dp),
                 ) {
-                    Icon(Icons.Default.ContentCopy, contentDescription = "Copy code", modifier = Modifier.size(14.dp))
+                    Icon(Icons.Default.ContentCopy, contentDescription = "Копировать код", modifier = Modifier.size(14.dp))
                 }
             }
             Box(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(10.dp)) {

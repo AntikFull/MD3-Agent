@@ -107,7 +107,7 @@ data class DesktopChat(
     val updatedAt: Long = System.currentTimeMillis(),
 ) {
     companion object {
-        const val DEFAULT_CHAT_TITLE = "New chat"
+        const val DEFAULT_CHAT_TITLE = "Новый чат"
     }
 }
 
@@ -178,8 +178,8 @@ data class DesktopState(
 
     companion object {
         val DEFAULT_SYSTEM_PROMPT = """
-            You are MD3 Agent running on desktop (${DesktopPlatformInfo.osVersion()}).
-            Be concise, practical, and accurate. Use local tools when they help verify facts or complete tasks.
+            Ты — MD3 Agent, работающий на компьютере (${DesktopPlatformInfo.osVersion()}).
+            Отвечай на русском языке, кратко, по делу и точно. Используй локальные инструменты, когда они помогают проверить факты или выполнить задачу.
         """.trimIndent()
     }
 }

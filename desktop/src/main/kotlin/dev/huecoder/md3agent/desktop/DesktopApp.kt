@@ -81,8 +81,10 @@ import dev.huecoder.md3agent.data.settings.ModelSelection
 import dev.huecoder.md3agent.data.settings.NetworkSettings
 import dev.huecoder.md3agent.data.settings.ProviderProfile
 import dev.huecoder.md3agent.llm.models.ModelInfo
+import java.awt.Desktop
 import java.awt.FileDialog
 import java.awt.Frame
+import java.io.File
 import java.util.UUID
 
 @Composable
@@ -149,7 +151,7 @@ fun DesktopApp(controller: DesktopAgentController) {
                                     modifier = Modifier.weight(1f),
                                 )
                                 IconButton(onClick = controller::clearError, modifier = Modifier.size(28.dp)) {
-                                    Icon(Icons.Default.Close, contentDescription = "Dismiss", modifier = Modifier.size(16.dp))
+                                    Icon(Icons.Default.Close, contentDescription = "Закрыть", modifier = Modifier.size(16.dp))
                                 }
                             }
                         }
@@ -168,7 +170,7 @@ fun DesktopApp(controller: DesktopAgentController) {
                         isStreaming = isStreaming,
                         onDraftChange = { draft = it },
                         onPickFiles = {
-                            val dialog = FileDialog(null as Frame?, "Attach files or images", FileDialog.LOAD).apply {
+                            val dialog = FileDialog(null as Frame?, "Прикрепить файлы или изображения", FileDialog.LOAD).apply {
                                 isMultipleMode = true
                                 isVisible = true
                             }
@@ -196,7 +198,7 @@ fun DesktopApp(controller: DesktopAgentController) {
         pendingApproval?.let { approval ->
             AlertDialog(
                 onDismissRequest = { controller.resolveApproval(false) },
-                title = { Text("Allow tool: ${approval.call.name}?") },
+                title = { Text("Разрешить инструмент: ${approval.call.name}?") },
                 text = {
                     SelectionContainer {
                         Text(
@@ -209,16 +211,16 @@ fun DesktopApp(controller: DesktopAgentController) {
                 confirmButton = {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = { controller.resolveApproval(true, alwaysAllow = true) }) {
-                            Text("Always allow")
+                            Text("Всегда разрешать")
                         }
                         Button(onClick = { controller.resolveApproval(true) }) {
-                            Text("Allow")
+                            Text("Разрешить")
                         }
                     }
                 },
                 dismissButton = {
                     TextButton(onClick = { controller.resolveApproval(false) }) {
-                        Text("Deny")
+                        Text("Отклонить")
                     }
                 },
             )
@@ -276,20 +278,20 @@ private fun Sidebar(
         ) {
             Text("MD3 Agent", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             IconButton(onClick = onOpenSettings) {
-                Icon(Icons.Default.Settings, contentDescription = "Settings")
+                Icon(Icons.Default.Settings, contentDescription = "Настройки")
             }
         }
 
         Button(onClick = onNewChat, modifier = Modifier.fillMaxWidth()) {
             Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
-            Text("New chat")
+            Text("Новый чат")
         }
 
         OutlinedTextField(
             value = searchQuery,
             onValueChange = onSearchChange,
-            placeholder = { Text("Search chats...") },
+            placeholder = { Text("Поиск чатов...") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
@@ -314,7 +316,7 @@ private fun Sidebar(
                             modifier = Modifier.weight(1f),
                         )
                         IconButton(onClick = { onDeleteChat(chat.id) }, modifier = Modifier.size(24.dp)) {
-                            Icon(Icons.Default.Delete, contentDescription = "Delete chat", modifier = Modifier.size(16.dp))
+                            Icon(Icons.Default.Delete, contentDescription = "Удалить чат", modifier = Modifier.size(16.dp))
                         }
                     }
                 }
@@ -346,7 +348,7 @@ private fun TopHeader(
     val modelLabel = if (selection != null && providerName != null) {
         "$providerName · ${selection.modelId}"
     } else {
-        "No model selected — open Settings"
+        "Модель не выбрана — откройте настройки"
     }
 
     Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
@@ -380,12 +382,12 @@ private fun TopHeader(
                     OutlinedButton(onClick = onCompact, enabled = canCompact) {
                         Icon(Icons.Default.Compress, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("Compact")
+                        Text("Сжать")
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Icon(Icons.Default.Build, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Text("Tools", style = MaterialTheme.typography.labelMedium)
+                    Text("Инструменты", style = MaterialTheme.typography.labelMedium)
                     Switch(checked = state.toolsEnabled, onCheckedChange = { onToggleTools() })
                 }
             }
@@ -412,7 +414,7 @@ private fun ChatTimeline(
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("MD3 Agent Desktop", style = MaterialTheme.typography.headlineSmall)
                 Text(
-                    "Configure a provider in Settings and start chatting.",
+                    "Настройте провайдера в меню «Настройки» и начните диалог.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -435,7 +437,7 @@ private fun ChatTimeline(
                 ) {
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
-                            text = "Compacted context summary",
+                            text = "Сжатая сводка предыдущего контекста",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.SemiBold,
@@ -474,7 +476,7 @@ private fun MessageCard(msg: DesktopMessage, isLastStreaming: Boolean) {
         ) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = if (isUser) "You" else "Assistant",
+                    text = if (isUser) "Вы" else "Ассистент",
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -482,7 +484,7 @@ private fun MessageCard(msg: DesktopMessage, isLastStreaming: Boolean) {
 
                 if (msg.thinking.isNotBlank()) {
                     Text(
-                        text = if (showThinking) "Hide reasoning" else "Show reasoning (${msg.thinking.length} chars)",
+                        text = if (showThinking) "Скрыть рассуждения" else "Показать рассуждения (${msg.thinking.length} симв.)",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.clickable { showThinking = !showThinking },
@@ -509,7 +511,7 @@ private fun MessageCard(msg: DesktopMessage, isLastStreaming: Boolean) {
                                 shape = RoundedCornerShape(6.dp),
                             ) {
                                 Text(
-                                    text = "${if (att.isImage) "IMG" else "FILE"}: ${att.name}",
+                                    text = "${if (att.isImage) "ФОТО" else "ФАЙЛ"}: ${att.name}",
                                     style = MaterialTheme.typography.labelSmall,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                                 )
@@ -538,7 +540,7 @@ private fun MessageCard(msg: DesktopMessage, isLastStreaming: Boolean) {
                     ) {
                         Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
-                                text = "Tool: ${tool.name}",
+                                text = "Инструмент: ${tool.name}",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.SemiBold,
                             )
@@ -596,11 +598,11 @@ private fun ComposerBar(
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
                                 Text(
-                                    text = "${if (att.isImage) "IMG" else "FILE"}: ${att.name}",
+                                    text = "${if (att.isImage) "ФОТО" else "ФАЙЛ"}: ${att.name}",
                                     style = MaterialTheme.typography.labelSmall,
                                 )
                                 IconButton(onClick = { onRemoveAttachment(att.id) }, modifier = Modifier.size(18.dp)) {
-                                    Icon(Icons.Default.Close, contentDescription = "Remove attachment", modifier = Modifier.size(12.dp))
+                                    Icon(Icons.Default.Close, contentDescription = "Убрать вложение", modifier = Modifier.size(12.dp))
                                 }
                             }
                         }
@@ -613,12 +615,12 @@ private fun ComposerBar(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 IconButton(onClick = onPickFiles, enabled = !isStreaming) {
-                    Icon(Icons.Default.AttachFile, contentDescription = "Attach files or images")
+                    Icon(Icons.Default.AttachFile, contentDescription = "Прикрепить файлы или изображения")
                 }
                 OutlinedTextField(
                     value = draft,
                     onValueChange = onDraftChange,
-                    placeholder = { Text("Type a message... (Ctrl+Enter to send)") },
+                    placeholder = { Text("Введите сообщение... (Ctrl+Enter — отправить)") },
                     maxLines = 6,
                     modifier = Modifier
                         .weight(1f)
@@ -633,15 +635,15 @@ private fun ComposerBar(
                 )
                 if (isStreaming) {
                     Button(onClick = onStop) {
-                        Icon(Icons.Default.Stop, contentDescription = "Stop", modifier = Modifier.size(18.dp))
+                        Icon(Icons.Default.Stop, contentDescription = "Остановить", modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Stop")
+                        Text("Стоп")
                     }
                 } else {
                     Button(onClick = onSend, enabled = draft.isNotBlank() || attachments.isNotEmpty()) {
-                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send", modifier = Modifier.size(18.dp))
+                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Отправить", modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Send")
+                        Text("Отправить")
                     }
                 }
             }
@@ -650,9 +652,9 @@ private fun ComposerBar(
 }
 
 private enum class SettingsTab(val label: String) {
-    PROVIDERS("Providers"),
-    MCP("MCP Servers"),
-    GENERAL("General"),
+    PROVIDERS("Провайдеры"),
+    MCP("MCP-серверы"),
+    GENERAL("Общие"),
 }
 
 @Composable
@@ -683,7 +685,7 @@ private fun SettingsDialog(
         onDismissRequest = onDismiss,
         title = {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Settings", modifier = Modifier.padding(end = 12.dp))
+                Text("Настройки", modifier = Modifier.padding(end = 12.dp))
                 SettingsTab.entries.forEach { item ->
                     if (tab == item) {
                         Button(onClick = { tab = item }) { Text(item.label) }
@@ -729,7 +731,7 @@ private fun SettingsDialog(
             }
         },
         confirmButton = {
-            Button(onClick = onDismiss) { Text("Done") }
+            Button(onClick = onDismiss) { Text("Готово") }
         },
     )
 }
@@ -766,11 +768,11 @@ private fun ProvidersSettingsTab(
         }
         OutlinedButton(onClick = {
             val id = "custom-${UUID.randomUUID().toString().take(6)}"
-            val newP = ProviderProfile(id = id, name = "Custom", baseUrl = ApiFormat.OPENAI.defaultBaseUrl)
+            val newP = ProviderProfile(id = id, name = "Свой", baseUrl = ApiFormat.OPENAI.defaultBaseUrl)
             onUpsertProvider(newP)
             selectedProviderId = id
         }) {
-            Icon(Icons.Default.Add, contentDescription = "Add provider", modifier = Modifier.size(16.dp))
+            Icon(Icons.Default.Add, contentDescription = "Добавить провайдера", modifier = Modifier.size(16.dp))
         }
     }
 
@@ -778,21 +780,21 @@ private fun ProvidersSettingsTab(
         OutlinedTextField(
             value = editName,
             onValueChange = { editName = it },
-            label = { Text("Provider name") },
+            label = { Text("Название провайдера") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
         OutlinedTextField(
             value = editBaseUrl,
             onValueChange = { editBaseUrl = it },
-            label = { Text("Base URL") },
+            label = { Text("Базовый URL") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
         OutlinedTextField(
             value = editApiKey,
             onValueChange = { editApiKey = it },
-            label = { Text("API Key (stored encrypted outside state.json)") },
+            label = { Text("API-ключ (хранится зашифрованно отдельно от state.json)") },
             visualTransformation = PasswordVisualTransformation(),
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
@@ -801,7 +803,7 @@ private fun ProvidersSettingsTab(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Box {
                 OutlinedButton(onClick = { formatMenuOpen = true }) {
-                    Text("Format: ${editFormat.name}")
+                    Text("Формат: ${editFormat.name}")
                 }
                 DropdownMenu(expanded = formatMenuOpen, onDismissRequest = { formatMenuOpen = false }) {
                     ApiFormat.CHAT.forEach { fmt ->
@@ -826,7 +828,7 @@ private fun ProvidersSettingsTab(
                     ),
                 )
             }) {
-                Text("Save")
+                Text("Сохранить")
             }
             OutlinedButton(onClick = {
                 val updated = selectedProvider.copy(
@@ -844,14 +846,14 @@ private fun ProvidersSettingsTab(
                     Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                 }
                 Spacer(Modifier.width(4.dp))
-                Text("Load models")
+                Text("Загрузить модели")
             }
             if (state.providers.size > 1) {
                 TextButton(onClick = {
                     onDeleteProvider(selectedProvider.id)
                     selectedProviderId = state.providers.firstOrNull { it.id != selectedProvider.id }?.id
                 }) {
-                    Text("Delete")
+                    Text("Удалить")
                 }
             }
         }
@@ -860,7 +862,7 @@ private fun ProvidersSettingsTab(
             OutlinedTextField(
                 value = manualModelId,
                 onValueChange = { manualModelId = it },
-                label = { Text("Model ID") },
+                label = { Text("ID модели") },
                 singleLine = true,
                 modifier = Modifier.weight(1f),
             )
@@ -871,7 +873,7 @@ private fun ProvidersSettingsTab(
                     }
                 },
             ) {
-                Text("Use chat")
+                Text("Для чата")
             }
             OutlinedButton(
                 onClick = {
@@ -880,23 +882,23 @@ private fun ProvidersSettingsTab(
                     }
                 },
             ) {
-                Text("Use utility")
+                Text("Вспомог.")
             }
         }
 
         val utilityLabel = state.utilitySelection?.let { "${state.provider(it.providerId)?.name ?: it.providerId} · ${it.modelId}" }
-            ?: "Same as chat model"
+            ?: "Как в чате"
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Utility model (titles & compact): $utilityLabel", style = MaterialTheme.typography.bodySmall)
+            Text("Вспомогательная модель (заголовки и сжатие): $utilityLabel", style = MaterialTheme.typography.bodySmall)
             if (state.utilitySelection != null) {
-                TextButton(onClick = { onSelectUtilityModel(null) }) { Text("Reset") }
+                TextButton(onClick = { onSelectUtilityModel(null) }) { Text("Сбросить") }
             }
         }
 
         val fetched = modelsByProvider[selectedProvider.id].orEmpty()
         if (fetched.isNotEmpty()) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("Fetched models (${fetched.size}):", style = MaterialTheme.typography.labelMedium)
+                Text("Загруженные модели (${fetched.size}):", style = MaterialTheme.typography.labelMedium)
                 fetched.take(30).forEach { model ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         TextButton(onClick = {
@@ -909,7 +911,7 @@ private fun ProvidersSettingsTab(
                         TextButton(onClick = {
                             onSelectUtilityModel(ModelSelection(selectedProvider.id, model.id))
                         }) {
-                            Text("Utility")
+                            Text("Вспомог.")
                         }
                     }
                 }
@@ -930,13 +932,13 @@ private fun McpSettingsTab(
     var newUrl by remember { mutableStateOf("") }
     var newApiKey by remember { mutableStateOf("") }
 
-    Text("Remote HTTP / SSE MCP servers", style = MaterialTheme.typography.titleSmall)
-    OutlinedTextField(value = newName, onValueChange = { newName = it }, label = { Text("Server name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-    OutlinedTextField(value = newUrl, onValueChange = { newUrl = it }, label = { Text("Endpoint URL (e.g. https://example.com/mcp)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+    Text("Удалённые HTTP / SSE MCP-серверы", style = MaterialTheme.typography.titleSmall)
+    OutlinedTextField(value = newName, onValueChange = { newName = it }, label = { Text("Название сервера") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+    OutlinedTextField(value = newUrl, onValueChange = { newUrl = it }, label = { Text("URL эндпоинта (например https://example.com/mcp)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
     OutlinedTextField(
         value = newApiKey,
         onValueChange = { newApiKey = it },
-        label = { Text("Bearer token / API key (optional)") },
+        label = { Text("Bearer-токен / API-ключ (необязательно)") },
         visualTransformation = PasswordVisualTransformation(),
         singleLine = true,
         modifier = Modifier.fillMaxWidth(),
@@ -963,13 +965,13 @@ private fun McpSettingsTab(
     ) {
         Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
         Spacer(Modifier.width(4.dp))
-        Text("Add MCP server")
+        Text("Добавить MCP-сервер")
     }
 
     HorizontalDivider()
 
     if (servers.isEmpty()) {
-        Text("No MCP servers configured yet.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("MCP-серверы пока не добавлены.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     } else {
         servers.forEach { server ->
             val status = statuses[server.id]
@@ -991,10 +993,10 @@ private fun McpSettingsTab(
                         Text(server.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                         Text(server.url, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         val statusText = when {
-                            status == null -> "Not synced"
-                            status.loading -> "Connecting..."
-                            status.error != null -> "Error: ${status.error}"
-                            else -> "${status.toolCount} tools loaded"
+                            status == null -> "Не синхронизирован"
+                            status.loading -> "Подключение..."
+                            status.error != null -> "Ошибка: ${status.error}"
+                            else -> "Загружено инструментов: ${status.toolCount}"
                         }
                         Text(
                             text = statusText,
@@ -1003,10 +1005,10 @@ private fun McpSettingsTab(
                         )
                     }
                     IconButton(onClick = { onRefresh(server) }) {
-                        Icon(Icons.Default.Refresh, contentDescription = "Refresh tools")
+                        Icon(Icons.Default.Refresh, contentDescription = "Обновить инструменты")
                     }
                     IconButton(onClick = { onDelete(server.id) }) {
-                        Icon(Icons.Default.Delete, contentDescription = "Delete server")
+                        Icon(Icons.Default.Delete, contentDescription = "Удалить сервер")
                     }
                 }
             }
@@ -1027,7 +1029,7 @@ private fun GeneralSettingsTab(
     var systemPrompt by remember(state.systemPrompt) { mutableStateOf(state.systemPrompt) }
     var dohUrl by remember(state.network.dohUrl) { mutableStateOf(state.network.dohUrl) }
 
-    Text("System prompt", style = MaterialTheme.typography.titleSmall)
+    Text("Системный промпт", style = MaterialTheme.typography.titleSmall)
     OutlinedTextField(
         value = systemPrompt,
         onValueChange = {
@@ -1041,11 +1043,11 @@ private fun GeneralSettingsTab(
     HorizontalDivider()
     Row(verticalAlignment = Alignment.CenterVertically) {
         Checkbox(checked = state.autoApproveTools, onCheckedChange = onUpdateAutoApprove)
-        Text("Auto-approve local shell/file/python and MCP tools")
+        Text("Автоподтверждение локальных (shell/файлы/python) и MCP-инструментов")
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Checkbox(checked = state.darkTheme, onCheckedChange = onUpdateDarkTheme)
-        Text("Dark theme")
+        Text("Тёмная тема")
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Checkbox(
@@ -1061,25 +1063,25 @@ private fun GeneralSettingsTab(
                 dohUrl = it
                 onUpdateNetwork(state.network.copy(dohUrl = it))
             },
-            label = { Text("DoH URL (e.g. https://cloudflare-dns.com/dns-query)") },
+            label = { Text("URL DoH (например https://cloudflare-dns.com/dns-query)") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
     }
 
     HorizontalDivider()
-    Text("Config file: $configPath", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    Text("Secret storage: $secretBackendLabel", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+    Text("Файл настроек: $configPath", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text("Хранилище ключей: $secretBackendLabel", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
     OutlinedButton(
         onClick = {
             runCatching {
-                val dir = java.io.File(configPath).parentFile
-                if (dir != null && java.awt.Desktop.isDesktopSupported()) {
-                    java.awt.Desktop.getDesktop().open(dir)
+                val dir = File(configPath).parentFile
+                if (dir != null && Desktop.isDesktopSupported()) {
+                    Desktop.getDesktop().open(dir)
                 }
             }
         },
     ) {
-        Text("Open data folder")
+        Text("Открыть папку данных")
     }
 }

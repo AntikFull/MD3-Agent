@@ -615,7 +615,7 @@
     <string name="memory_get_key">Получить бесплатный ключ</string>
     <string name="memory_api_key">API-ключ</string>
     <string name="memory_model">Модель</string>
-    <string name="memory_base_url">Base URL</string>
+    <string name="memory_base_url">Базовый URL</string>
     <string name="memory_probe">Проверить подключение</string>
     <string name="memory_probe_ok">Работает, у векторов %1$d измерений</string>
     <string name="memory_section_instant">Мгновенная память</string>
@@ -692,7 +692,7 @@
     <string name="about_update_not_published">Публичных релизов пока нет</string>
     <string name="about_update_unreachable">Не получилось достучаться до GitHub, попробуй позже</string>
     <string name="about_source">Исходный код</string>
-    <string name="about_source_summary">github.com/huecoder/md3-agent</string>
+    <string name="about_source_summary">github.com/AntikFull/MD3-Agent</string>
     <string name="about_license">Лицензия</string>
     <string name="about_license_summary">GNU GPL v3.0</string>
     <string name="about_third_party">Сторонние ресурсы</string>

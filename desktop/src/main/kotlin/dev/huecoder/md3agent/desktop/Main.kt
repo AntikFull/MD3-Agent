@@ -32,7 +32,7 @@ fun main() {
         val windowState = rememberWindowState(width = 1160.dp, height = 780.dp)
         Window(
             onCloseRequest = ::exitApplication,
-            title = "MD3 Agent Desktop 0.9.12",
+            title = "MD3 Agent Desktop 0.9.13",
             state = windowState,
         ) {
             window.minimumSize = Dimension(820, 560)
