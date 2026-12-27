@@ -26,6 +26,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Compress
@@ -80,6 +81,8 @@ import dev.huecoder.md3agent.data.settings.ModelSelection
 import dev.huecoder.md3agent.data.settings.NetworkSettings
 import dev.huecoder.md3agent.data.settings.ProviderProfile
 import dev.huecoder.md3agent.llm.models.ModelInfo
+import java.awt.FileDialog
+import java.awt.Frame
 import java.util.UUID
 
 @Composable
@@ -97,6 +100,7 @@ fun DesktopApp(controller: DesktopAgentController) {
     var showSettings by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var draft by remember { mutableStateOf("") }
+    var pendingAttachments by remember { mutableStateOf<List<DesktopAttachment>>(emptyList()) }
 
     MaterialTheme(colorScheme = if (state.darkTheme) darkColorScheme() else lightColorScheme()) {
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -160,12 +164,28 @@ fun DesktopApp(controller: DesktopAgentController) {
 
                     ComposerBar(
                         draft = draft,
+                        attachments = pendingAttachments,
                         isStreaming = isStreaming,
                         onDraftChange = { draft = it },
+                        onPickFiles = {
+                            val dialog = FileDialog(null as Frame?, "Attach files or images", FileDialog.LOAD).apply {
+                                isMultipleMode = true
+                                isVisible = true
+                            }
+                            val picked = dialog.files.orEmpty().map(DesktopAttachment::fromFile)
+                            if (picked.isNotEmpty()) {
+                                pendingAttachments = pendingAttachments + picked
+                            }
+                        },
+                        onRemoveAttachment = { id ->
+                            pendingAttachments = pendingAttachments.filterNot { it.id == id }
+                        },
                         onSend = {
                             val text = draft
+                            val attached = pendingAttachments
                             draft = ""
-                            controller.sendMessage(text)
+                            pendingAttachments = emptyList()
+                            controller.sendMessage(text, attached)
                         },
                         onStop = controller::stopStreaming,
                     )
@@ -478,6 +498,26 @@ private fun MessageCard(msg: DesktopMessage, isLastStreaming: Boolean) {
                     }
                 }
 
+                if (msg.attachments.isNotEmpty()) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    ) {
+                        msg.attachments.forEach { att ->
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                shape = RoundedCornerShape(6.dp),
+                            ) {
+                                Text(
+                                    text = "${if (att.isImage) "IMG" else "FILE"}: ${att.name}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+
                 if (msg.content.isNotBlank()) {
                     if (isUser) {
                         SelectionContainer {
@@ -530,44 +570,79 @@ private fun MessageCard(msg: DesktopMessage, isLastStreaming: Boolean) {
 @Composable
 private fun ComposerBar(
     draft: String,
+    attachments: List<DesktopAttachment>,
     isStreaming: Boolean,
     onDraftChange: (String) -> Unit,
+    onPickFiles: () -> Unit,
+    onRemoveAttachment: (String) -> Unit,
     onSend: () -> Unit,
     onStop: () -> Unit,
 ) {
     Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(14.dp),
-            verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            OutlinedTextField(
-                value = draft,
-                onValueChange = onDraftChange,
-                placeholder = { Text("Type a message... (Ctrl+Enter to send)") },
-                maxLines = 6,
-                modifier = Modifier
-                    .weight(1f)
-                    .onPreviewKeyEvent { event ->
-                        if (event.type == KeyEventType.KeyDown && event.key == Key.Enter && event.isCtrlPressed && !event.isShiftPressed) {
-                            onSend()
-                            true
-                        } else {
-                            false
+        Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (attachments.isNotEmpty()) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                ) {
+                    attachments.forEach { att ->
+                        Surface(
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            shape = RoundedCornerShape(8.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text(
+                                    text = "${if (att.isImage) "IMG" else "FILE"}: ${att.name}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                )
+                                IconButton(onClick = { onRemoveAttachment(att.id) }, modifier = Modifier.size(18.dp)) {
+                                    Icon(Icons.Default.Close, contentDescription = "Remove attachment", modifier = Modifier.size(12.dp))
+                                }
+                            }
                         }
-                    },
-            )
-            if (isStreaming) {
-                Button(onClick = onStop) {
-                    Icon(Icons.Default.Stop, contentDescription = "Stop", modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Stop")
+                    }
                 }
-            } else {
-                Button(onClick = onSend, enabled = draft.isNotBlank()) {
-                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send", modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Send")
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                IconButton(onClick = onPickFiles, enabled = !isStreaming) {
+                    Icon(Icons.Default.AttachFile, contentDescription = "Attach files or images")
+                }
+                OutlinedTextField(
+                    value = draft,
+                    onValueChange = onDraftChange,
+                    placeholder = { Text("Type a message... (Ctrl+Enter to send)") },
+                    maxLines = 6,
+                    modifier = Modifier
+                        .weight(1f)
+                        .onPreviewKeyEvent { event ->
+                            if (event.type == KeyEventType.KeyDown && event.key == Key.Enter && event.isCtrlPressed && !event.isShiftPressed) {
+                                onSend()
+                                true
+                            } else {
+                                false
+                            }
+                        },
+                )
+                if (isStreaming) {
+                    Button(onClick = onStop) {
+                        Icon(Icons.Default.Stop, contentDescription = "Stop", modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Stop")
+                    }
+                } else {
+                    Button(onClick = onSend, enabled = draft.isNotBlank() || attachments.isNotEmpty()) {
+                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send", modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Send")
+                    }
                 }
             }
         }

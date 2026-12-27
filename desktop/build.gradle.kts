@@ -40,7 +40,7 @@ compose.desktop {
                 TargetFormat.AppImage,
             )
             packageName = "MD3 Agent"
-            packageVersion = "0.9.10"
+            packageVersion = "0.9.11"
             description = "MD3 Agent Desktop (Windows & Linux)"
             vendor = "AntikFull"
             copyright = "MD3 Agent"

@@ -386,9 +386,9 @@ class DesktopAgentController(
         return out.toString()
     }
 
-    fun sendMessage(rawText: String) {
+    fun sendMessage(rawText: String, attachments: List<DesktopAttachment> = emptyList()) {
         val text = rawText.trim()
-        if (text.isEmpty() || _isStreaming.value) return
+        if ((text.isEmpty() && attachments.isEmpty()) || _isStreaming.value) return
         val snapshot = _state.value
         val selection = snapshot.activeSelection ?: run {
             _errorMessage.value = "Select a provider and model in Settings first."
@@ -402,9 +402,10 @@ class DesktopAgentController(
         _errorMessage.value = null
 
         val wasFirstMessage = (snapshot.chats.firstOrNull { it.id == chatId }?.messages?.isEmpty() == true)
-        val userMsg = DesktopMessage(role = "user", content = text)
+        val userMsg = DesktopMessage(role = "user", content = text, attachments = attachments)
+        val titleSeed = text.ifBlank { attachments.firstOrNull()?.name.orEmpty() }
         updateChat(chatId) { chat ->
-            val newTitle = if (chat.messages.isEmpty()) text.lineSequence().first().take(48) else chat.title
+            val newTitle = if (chat.messages.isEmpty()) titleSeed.lineSequence().first().take(48) else chat.title
             chat.copy(
                 title = newTitle,
                 messages = chat.messages + userMsg,
@@ -417,7 +418,7 @@ class DesktopAgentController(
             try {
                 val finalAssistantText = runAgentLoop(chatId, provider, selection)
                 if (wasFirstMessage && !finalAssistantText.isNullOrBlank()) {
-                    launch { maybeGenerateTitle(chatId, text, finalAssistantText) }
+                    launch { maybeGenerateTitle(chatId, titleSeed, finalAssistantText) }
                 }
             } catch (_: CancellationException) {
                 // User stopped generation.
@@ -565,7 +566,7 @@ class DesktopAgentController(
                 ToolExecutionResult("MCP error: ${e.message ?: e.javaClass.simpleName}", isError = true)
             }
         }
-        return DesktopTools.execute(call.name, call.arguments)
+        return DesktopTools.execute(call.name, call.arguments, httpClients::current)
     }
 
     private fun buildInitialTurns(systemPrompt: String, summary: String, messages: List<DesktopMessage>): List<ChatTurn> = buildList {
@@ -582,7 +583,18 @@ class DesktopAgentController(
         }
         for (msg in messages) {
             when (msg.role) {
-                "user" -> add(ChatTurn(ChatTurn.Role.USER, msg.content))
+                "user" -> {
+                    val imageUrls = msg.attachments.mapNotNull { it.toDataUrl() }
+                    val fileBlocks = msg.attachments.mapNotNull { it.readTextSnippet() }
+                    val combinedContent = buildString {
+                        if (msg.content.isNotBlank()) append(msg.content)
+                        fileBlocks.forEach { block ->
+                            if (isNotEmpty()) append("\n\n")
+                            append(block)
+                        }
+                    }
+                    add(ChatTurn(ChatTurn.Role.USER, combinedContent, imageUrls = imageUrls))
+                }
                 "assistant" -> {
                     val calls = msg.tools.map { ToolCall(it.id, it.name, it.arguments) }
                     add(ChatTurn(ChatTurn.Role.ASSISTANT, msg.content, toolCalls = calls))

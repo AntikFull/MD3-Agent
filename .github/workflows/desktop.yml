@@ -63,12 +63,17 @@ jobs:
       - name: Test core and desktop
         run: ./gradlew --no-daemon :core:compileKotlin :desktop:test
 
-      - name: Build Linux DEB and AppImage
-        run: ./gradlew --no-daemon :desktop:packageDeb :desktop:packageAppImage
+      - name: Build Linux DEB and portable tar.gz
+        run: ./gradlew --no-daemon :desktop:packageDeb
+
+      - name: Archive Linux portable bundle
+        run: |
+          mkdir -p dist
+          tar -czf dist/MD3-Agent-Desktop-linux-x64.tar.gz -C "desktop/build/compose/binaries/main/app" "md3-agent"
 
       - uses: actions/upload-artifact@v4
         with:
           name: md3-agent-desktop-linux
           path: |
             desktop/build/compose/binaries/main/deb/*.deb
-            desktop/build/compose/binaries/main/appimage/*
+            dist/MD3-Agent-Desktop-linux-x64.tar.gz

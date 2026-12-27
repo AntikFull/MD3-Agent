@@ -1,6 +1,7 @@
 package dev.huecoder.md3agent.desktop
 
 import dev.huecoder.md3agent.llm.ToolSpec
+import dev.huecoder.md3agent.tools.web.HtmlText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -9,7 +10,12 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import java.io.File
+import java.net.InetAddress
 import java.util.concurrent.TimeUnit
 
 data class ToolExecutionResult(
@@ -21,9 +27,11 @@ object DesktopTools {
     private val json = Json { ignoreUnknownKeys = true }
     private const val MAX_OUTPUT_CHARS = 64 * 1024
     private const val MAX_READ_BYTES = 128 * 1024
+    private const val MAX_FETCH_BYTES = 256 * 1024
     private const val MAX_DIR_ENTRIES = 200
     private const val DEFAULT_TIMEOUT_SEC = 60
     private const val MAX_TIMEOUT_SEC = 300
+    private const val HTML_SNIFF_CHARS = 1024
 
     val specs: List<ToolSpec> = listOf(
         ToolSpec(
@@ -55,13 +63,22 @@ object DesktopTools {
             description = "Create or overwrite a UTF-8 text file, creating parent directories if needed.",
             parameters = schema("""{"type":"object","properties":{"path":{"type":"string","description":"File path"},"content":{"type":"string","description":"UTF-8 text content"}},"required":["path","content"]}"""),
         ),
+        ToolSpec(
+            name = "fetch_url",
+            description = "Fetch a public HTTP/HTTPS web page and return extracted text (HTML stripped, max 64 KB). Blocks localhost and private IPs.",
+            parameters = schema("""{"type":"object","properties":{"url":{"type":"string","description":"Public http:// or https:// URL"}},"required":["url"]}"""),
+        ),
     )
 
     private fun schema(raw: String): JsonObject = json.parseToJsonElement(raw).jsonObject
 
-    val readOnlyNames: Set<String> = setOf("list_files", "read_file")
+    val readOnlyNames: Set<String> = setOf("list_files", "read_file", "fetch_url")
 
-    suspend fun execute(name: String, rawArguments: String): ToolExecutionResult = withContext(Dispatchers.IO) {
+    suspend fun execute(
+        name: String,
+        rawArguments: String,
+        httpClientProvider: () -> OkHttpClient = { defaultHttpClient },
+    ): ToolExecutionResult = withContext(Dispatchers.IO) {
         val args = runCatching { json.parseToJsonElement(rawArguments) as? JsonObject }.getOrNull() ?: JsonObject(emptyMap())
         runCatching {
             when (name) {
@@ -79,11 +96,73 @@ object DesktopTools {
                     path = args.str("path") ?: return@withContext err("Missing required parameter: path"),
                     content = args.str("content") ?: return@withContext err("Missing required parameter: content"),
                 )
+                "fetch_url" -> fetchUrl(
+                    rawUrl = args.str("url") ?: return@withContext err("Missing required parameter: url"),
+                    client = httpClientProvider(),
+                )
                 else -> err("Unknown tool: $name")
             }
         }.getOrElse { ex ->
             err("${ex.javaClass.simpleName}: ${ex.message}")
         }
+    }
+
+    private fun fetchUrl(rawUrl: String, client: OkHttpClient): ToolExecutionResult {
+        val url = rawUrl.trim().toHttpUrlOrNull()
+            ?: return err("Invalid URL: $rawUrl")
+        if (url.scheme != "http" && url.scheme != "https") {
+            return err("Only http:// and https:// URLs are allowed")
+        }
+        val blockReason = checkPublicHost(url)
+        if (blockReason != null) return err(blockReason)
+
+        val request = Request.Builder()
+            .url(url)
+            .header("Accept", "text/html,text/plain;q=0.9,*/*;q=0.5")
+            .header("User-Agent", "MD3-Agent-Desktop/0.9.11")
+            .build()
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) {
+                return err("HTTP ${response.code}: ${response.message}")
+            }
+            val finalBlock = checkPublicHost(response.request.url)
+            if (finalBlock != null) return err(finalBlock)
+
+            val source = response.body.source()
+            source.request(MAX_FETCH_BYTES.toLong())
+            val bytes = source.buffer.readByteArray(minOf(source.buffer.size, MAX_FETCH_BYTES.toLong()))
+            val body = String(bytes, Charsets.UTF_8)
+            val head = body.trimStart().take(HTML_SNIFF_CHARS).lowercase()
+            val isHtml = head.startsWith("<!doctype html") || head.startsWith("<html") || "<body" in head
+            val text = if (isHtml) {
+                val title = HtmlText.title(body)
+                val doc = HtmlText.document(body)
+                if (!title.isNullOrBlank()) "# $title\n\n$doc" else doc
+            } else {
+                body.trim()
+            }
+            val clipped = if (text.length > MAX_OUTPUT_CHARS) {
+                text.take(MAX_OUTPUT_CHARS) + "\n... [truncated at $MAX_OUTPUT_CHARS chars]"
+            } else {
+                text
+            }
+            return ToolExecutionResult(clipped.ifBlank { "(empty page)" }, isError = false)
+        }
+    }
+
+    internal fun checkPublicHost(url: HttpUrl): String? {
+        val host = url.host
+        if (host.equals("localhost", ignoreCase = true) || host.endsWith(".local", ignoreCase = true)) {
+            return "Refusing to fetch local address: $host"
+        }
+        val addresses = runCatching { InetAddress.getAllByName(host) }.getOrNull().orEmpty()
+        if (addresses.isEmpty()) return null
+        for (addr in addresses) {
+            if (addr.isLoopbackAddress || addr.isSiteLocalAddress || addr.isLinkLocalAddress || addr.isAnyLocalAddress || addr.isMulticastAddress) {
+                return "Refusing to fetch private or local address: $host (${addr.hostAddress})"
+            }
+        }
+        return null
     }
 
     private fun runCommand(command: String, timeoutSec: Int): ToolExecutionResult {
@@ -202,4 +281,11 @@ object DesktopTools {
     private fun JsonObject.str(key: String) = (this[key] as? JsonPrimitive)?.contentOrNull
 
     private fun JsonObject.int(key: String) = (this[key] as? JsonPrimitive)?.intOrNull
+
+    private val defaultHttpClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .build()
+    }
 }
