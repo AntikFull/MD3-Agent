@@ -1,6 +1,6 @@
 package dev.huecoder.md3agent.mcp
 
-import android.util.Base64
+import java.util.Base64
 import dev.huecoder.md3agent.data.attachments.Attachment
 import dev.huecoder.md3agent.data.attachments.AttachmentStore
 import dev.huecoder.md3agent.data.settings.ToolPermission
@@ -49,7 +49,7 @@ class McpTool(
 
     private suspend fun storeImage(index: Int, image: McpContent.Image): Attachment? {
         if (image.base64.length > MAX_BASE64_IMAGE_CHARS) return null
-        val bytes = runCatching { Base64.decode(image.base64, Base64.DEFAULT) }.getOrNull() ?: return null
+        val bytes = runCatching { Base64.getMimeDecoder().decode(image.base64) }.getOrNull() ?: return null
         val extension = image.mimeType.substringAfter('/', DEFAULT_EXTENSION).substringBefore('+')
         return attachments.importBytes("${remote.name}-${index + 1}.$extension", bytes, forModel = true)
     }

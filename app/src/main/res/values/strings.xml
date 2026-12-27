@@ -711,6 +711,10 @@
     <string name="chat_look_shape">Shape</string>
     <string name="chat_look_hint">The agent picks these after the first reply. Anything you set here stays.</string>
     <string name="chat_settings_auto_title">Name chats automatically</string>
+    <string name="chat_settings_utility_model">Utility model</string>
+    <string name="chat_settings_utility_model_summary">Fast model for titles and compaction</string>
+    <string name="chat_settings_utility_model_same">Same as chat model</string>
+    <string name="chat_settings_utility_model_reset">Reset to chat model</string>
     <string name="chat_settings_auto_retry">Retry automatically</string>
     <string name="tools_category_chats">Chats</string>
     <string name="tools_list_chats_title">List chats</string>

@@ -227,7 +227,8 @@ class ConversationRunner(
 
     private suspend fun summarize(chatId: String) {
         val current = settings.current()
-        val model = resolveModel(chatId, current) ?: throw IllegalStateException(NO_MODEL_SELECTED)
+        val chatModel = resolveModel(chatId, current) ?: throw IllegalStateException(NO_MODEL_SELECTED)
+        val model = resolveUtilityModel(current, chatModel)
         val agent = current.agents.forChat(chats.chat(chatId)?.agentId)
         val toolSettings = agent.tools(current.tools)
         tools.awaitReady()
@@ -245,6 +246,7 @@ class ConversationRunner(
             output = info.traits.output,
             explicitCaching = info.family == ModelFamily.CLAUDE,
             nativeImageTool = false,
+            maxOutputTokens = info.details?.outputTokenLimit,
         )
         val summary = StringBuilder()
         var usage: TokenUsage? = null
@@ -352,7 +354,16 @@ class ConversationRunner(
     }
 
     private fun labelLater(chatId: String, model: ResolvedModel, current: AppSettings) {
-        if (!incognito && current.chat.autoTitle) scope.launch { titler.labelIfNeeded(chatId, model) }
+        if (!incognito && current.chat.autoTitle) {
+            val titlerModel = resolveUtilityModel(current, model)
+            scope.launch { titler.labelIfNeeded(chatId, titlerModel) }
+        }
+    }
+
+    private fun resolveUtilityModel(current: AppSettings, fallback: ResolvedModel): ResolvedModel {
+        val chosen = current.chat.utilitySelection ?: return fallback
+        val provider = current.provider(chosen.providerId) ?: return fallback
+        return ResolvedModel(provider, chosen.modelId, chosen.reasoningEffort)
     }
 
     private suspend fun streamRound(
@@ -372,6 +383,7 @@ class ConversationRunner(
             output = traits.output,
             explicitCaching = info.family == ModelFamily.CLAUDE,
             nativeImageTool = model.provider.format == ApiFormat.OPENAI_RESPONSES && model.provider.isOfficialOpenAi,
+            maxOutputTokens = info.details?.outputTokenLimit,
         )
         val toolSpecs = toolSpecsFor(info, toolSettings)
         val message = resumed?.let { chats.reopen(it, model.modelId) } ?: chats.startAssistantMessage(chatId, model.modelId)

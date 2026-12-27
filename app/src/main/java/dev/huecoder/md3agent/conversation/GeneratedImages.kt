@@ -1,6 +1,6 @@
 package dev.huecoder.md3agent.conversation
 
-import android.util.Base64
+import java.util.Base64
 import android.util.Log
 import dev.huecoder.md3agent.data.attachments.Attachment
 import dev.huecoder.md3agent.data.attachments.AttachmentStore
@@ -28,7 +28,7 @@ class GeneratedImages(private val attachments: AttachmentStore, private val http
         if (url.startsWith(DATA_PREFIX)) {
             val header = url.substringBefore(',')
             val mime = header.removePrefix(DATA_PREFIX).substringBefore(';')
-            Base64.decode(url.substringAfter(','), Base64.DEFAULT) to extensionOf(mime)
+            Base64.getMimeDecoder().decode(url.substringAfter(',')) to extensionOf(mime)
         } else {
             httpClients.current().newCall(Request.Builder().url(url).build()).execute().use { response ->
                 if (!response.isSuccessful) throw IOException("HTTP ${response.code}")

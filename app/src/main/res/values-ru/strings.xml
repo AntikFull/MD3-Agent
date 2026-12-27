@@ -703,6 +703,10 @@
     <string name="chat_look_shape">Форма</string>
     <string name="chat_look_hint">Агент подбирает это сам после первого ответа. То что выберешь тут вручную, он уже не тронет.</string>
     <string name="chat_settings_auto_title">Автоназвания чатов</string>
+    <string name="chat_settings_utility_model">Вспомогательная модель</string>
+    <string name="chat_settings_utility_model_summary">Быстрая модель для заголовков и сжатия</string>
+    <string name="chat_settings_utility_model_same">Как в чате</string>
+    <string name="chat_settings_utility_model_reset">Сбросить на модель чата</string>
     <string name="chat_settings_auto_retry">Повторять автоматически</string>
     <string name="tools_category_chats">Чаты</string>
     <string name="tools_list_chats_title">Список чатов</string>

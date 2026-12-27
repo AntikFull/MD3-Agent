@@ -10,6 +10,8 @@ import dev.huecoder.md3agent.llm.EmbeddingPurpose
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlin.random.Random
 
 data class MemorySearchResult(val matches: List<RankedMemory<MemoryEntity>>, val semantic: Boolean, val warning: String?)
@@ -21,21 +23,22 @@ class MemoryStore(
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     val all: Flow<List<MemoryEntity>> = dao.observeAll()
+    private val writeLock = Mutex()
 
     suspend fun instant(): List<MemoryEntity> = dao.listTier(MemoryTier.INSTANT)
 
     suspend fun get(id: String): MemoryEntity? = dao.get(id.trim().lowercase())
 
-    suspend fun save(tier: MemoryTier, title: String, content: String): MemoryEntity {
+    suspend fun save(tier: MemoryTier, title: String, content: String): MemoryEntity = writeLock.withLock {
         val now = clock()
         val memory = validated(MemoryEntity(newId(), tier, title.trim(), content.trim(), now, now))
         if (tier == MemoryTier.INSTANT) checkInstantRoom()
         dao.upsert(memory)
-        return memory
+        memory
     }
 
-    suspend fun update(id: String, title: String? = null, content: String? = null, tier: MemoryTier? = null): MemoryEntity? {
-        val existing = get(id) ?: return null
+    suspend fun update(id: String, title: String? = null, content: String? = null, tier: MemoryTier? = null): MemoryEntity? = writeLock.withLock {
+        val existing = get(id) ?: return@withLock null
         val changed = validated(
             existing.copy(
                 title = title?.trim() ?: existing.title,
@@ -47,7 +50,7 @@ class MemoryStore(
         if (changed.tier == MemoryTier.INSTANT && existing.tier != MemoryTier.INSTANT) checkInstantRoom()
         val textChanged = changed.title != existing.title || changed.content != existing.content
         dao.upsert(if (textChanged) changed.copy(embedding = null, embeddingModel = null) else changed)
-        return changed
+        changed
     }
 
     suspend fun delete(id: String): Boolean = dao.delete(id.trim().lowercase()) > 0

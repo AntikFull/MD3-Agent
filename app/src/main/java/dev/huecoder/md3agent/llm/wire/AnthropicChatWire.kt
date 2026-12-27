@@ -23,6 +23,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 object AnthropicChatWire : ChatWire {
     private const val MESSAGES_PATH = "messages"
     private const val OUTPUT_TOKENS = 8_000
+    private const val MIN_THINKING_BUDGET = 1_024
     private const val ROLE_USER = "user"
     private const val ROLE_ASSISTANT = "assistant"
     private const val THINKING = "thinking"
@@ -41,10 +42,13 @@ object AnthropicChatWire : ChatWire {
     private fun body(chat: ChatRequest): JsonObject = buildJsonObject {
         val replay = canReplay(chat)
         val budget = chat.options.reasoningEffort?.let(::thinkingBudget)?.takeUnless { midToolLoop(chat.turns) && !continuesThinking(chat.turns, replay) }
+        val desiredMaxTokens = OUTPUT_TOKENS + (budget ?: 0)
+        val clampedMaxTokens = chat.options.maxOutputTokens?.takeIf { it > 0 }?.let { minOf(desiredMaxTokens, it) } ?: desiredMaxTokens
+        val effectiveBudget = budget?.takeIf { clampedMaxTokens > MIN_THINKING_BUDGET }?.coerceAtMost(clampedMaxTokens - 1)
         put("model", chat.model)
         put("stream", true)
-        put("max_tokens", OUTPUT_TOKENS + (budget ?: 0))
-        budget?.let { putJsonObject("thinking") { put("type", "enabled"); put("budget_tokens", it) } }
+        put("max_tokens", clampedMaxTokens)
+        effectiveBudget?.let { putJsonObject("thinking") { put("type", "enabled"); put("budget_tokens", it) } }
         val system = chat.turns.filter { it.role == ChatTurn.Role.SYSTEM }.joinToString("\n\n") { it.content }
         if (system.isNotBlank()) {
             putJsonArray("system") {

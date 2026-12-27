@@ -1,6 +1,6 @@
 package dev.huecoder.md3agent.mcp.auth
 
-import android.util.Base64
+import java.util.Base64
 import dev.huecoder.md3agent.data.settings.McpOAuthSession
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -47,7 +47,7 @@ class Pkce private constructor(val verifier: String, val challenge: String) {
             return Pkce(verifier, challenge)
         }
 
-        fun base64Url(bytes: ByteArray): String = Base64.encodeToString(bytes, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
+        fun base64Url(bytes: ByteArray): String = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
     }
 }
 

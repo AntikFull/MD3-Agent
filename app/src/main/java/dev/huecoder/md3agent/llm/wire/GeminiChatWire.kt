@@ -81,7 +81,13 @@ private const val NON_PRO_MAX_BUDGET = 24_576
     private fun JsonObjectBuilder.putThinking(model: String, effort: ReasoningEffort) = putJsonObject("thinkingConfig") {
         put("includeThoughts", effort != ReasoningEffort.NONE)
         if (model.contains(LEVELED_THINKING_FAMILY)) {
-            put("thinkingLevel", if (effort <= ReasoningEffort.LOW) "low" else "high")
+            val level = when (effort) {
+                ReasoningEffort.MINIMAL -> "minimal"
+                ReasoningEffort.LOW -> "low"
+                ReasoningEffort.MEDIUM -> "medium"
+                else -> "high"
+            }
+            put("thinkingLevel", level)
         } else {
             val budget = thinkingBudget(effort)
             put("thinkingBudget", if (model.contains(PRO_FAMILY)) budget.coerceAtLeast(PRO_MIN_BUDGET) else budget.coerceAtMost(NON_PRO_MAX_BUDGET))

@@ -3,14 +3,22 @@ package dev.huecoder.md3agent.feature.settings
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.composables.icons.materialsymbols.MaterialSymbols
 import com.composables.icons.materialsymbols.rounded.Attach_file
+import com.composables.icons.materialsymbols.rounded.Bolt
+import com.composables.icons.materialsymbols.rounded.Chevron_right
+import com.composables.icons.materialsymbols.rounded.Close
 import com.composables.icons.materialsymbols.rounded.Description
 import com.composables.icons.materialsymbols.rounded.Photo_library
 import com.composables.icons.materialsymbols.rounded.Auto_awesome
@@ -30,6 +38,7 @@ import dev.huecoder.md3agent.data.settings.ChatHeaderStyle
 import dev.huecoder.md3agent.data.settings.ContextDisplay
 import dev.huecoder.md3agent.data.settings.HeaderDecoration
 import dev.huecoder.md3agent.data.settings.ImageQuality
+import dev.huecoder.md3agent.feature.models.ModelPickerSheet
 import dev.huecoder.md3agent.ui.components.DropdownOption
 import dev.huecoder.md3agent.ui.components.SectionHeader
 import dev.huecoder.md3agent.ui.components.SettingsScaffold
@@ -47,6 +56,7 @@ fun ChatSettingsScreen(onBack: () -> Unit) {
     val decorations = HeaderDecoration.entries.map { DropdownOption(it, stringResource(it.label)) }
     val compactOffs = stringResource(R.string.chat_compact_suggest_off)
     val compactLimits = listOf(0, 50_000, 100_000, 200_000, 400_000).map { DropdownOption(it, if (it == 0) compactOffs else TokenText.short(it)) }
+    var pickingUtilityModel by remember { mutableStateOf(false) }
 
     SettingsScaffold(stringResource(R.string.settings_chat), onBack) { padding ->
         val current = settings ?: return@SettingsScaffold
@@ -138,6 +148,31 @@ fun ChatSettingsScreen(onBack: () -> Unit) {
                     )
                 }
                 card { shape ->
+                    val utility = current.chat.utilitySelection
+                    val utilityLabel = utility?.let { chosen ->
+                        val providerName = current.provider(chosen.providerId)?.name
+                        if (providerName != null) "$providerName · ${chosen.modelId}" else chosen.modelId
+                    } ?: stringResource(R.string.chat_settings_utility_model_same)
+                    SettingCard(
+                        icon = MaterialSymbols.Rounded.Bolt,
+                        title = stringResource(R.string.chat_settings_utility_model),
+                        summary = "$utilityLabel — ${stringResource(R.string.chat_settings_utility_model_summary)}",
+                        shape = shape,
+                        onClick = { pickingUtilityModel = true },
+                        trailing = { Icon(MaterialSymbols.Rounded.Chevron_right, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+                    )
+                }
+                if (current.chat.utilitySelection != null) {
+                    card(key = "utility-reset") { shape ->
+                        SettingCard(
+                            icon = MaterialSymbols.Rounded.Close,
+                            title = stringResource(R.string.chat_settings_utility_model_reset),
+                            shape = shape,
+                            onClick = { viewModel.updateChat { it.copy(utilitySelection = null) } },
+                        )
+                    }
+                }
+                card { shape ->
                     SwitchCard(
                         icon = MaterialSymbols.Rounded.Autorenew,
                         title = stringResource(R.string.chat_settings_auto_retry),
@@ -184,6 +219,19 @@ fun ChatSettingsScreen(onBack: () -> Unit) {
 
             SectionHeader(stringResource(R.string.chat_settings_section_typing))
             CardGroup { typingCards(current.chat.typing) { style -> viewModel.updateChat { it.copy(typing = style) } } }
+        }
+        if (pickingUtilityModel) {
+            ModelPickerSheet(
+                model = current.chat.utilitySelection ?: current.activeSelection,
+                agentId = null,
+                onSelectModel = { chosen ->
+                    viewModel.updateChat { it.copy(utilitySelection = chosen) }
+                    pickingUtilityModel = false
+                },
+                onSelectAgent = {},
+                onDismiss = { pickingUtilityModel = false },
+                allowAgents = false,
+            )
         }
     }
 }

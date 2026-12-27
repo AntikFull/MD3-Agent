@@ -88,7 +88,7 @@ object OpenAiChatWire : ChatWire {
     private fun toolCallDelta(call: JsonObject, position: Int): CompletionEvent.ToolCallDelta {
         val function = call.obj("function")
         return CompletionEvent.ToolCallDelta(
-            index = (call["index"] as? JsonPrimitive)?.intOrNull ?: position,
+            index = (call["index"] as? JsonPrimitive)?.intOrNull?.takeIf { it >= 0 } ?: position,
             id = (call["id"] as? JsonPrimitive)?.contentOrNull,
             name = (function?.get("name") as? JsonPrimitive)?.contentOrNull,
             arguments = function?.get("arguments")?.let { arguments ->

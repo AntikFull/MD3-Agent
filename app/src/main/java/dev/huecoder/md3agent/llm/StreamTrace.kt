@@ -1,6 +1,5 @@
 package dev.huecoder.md3agent.llm
 
-import android.os.SystemClock
 import dev.huecoder.md3agent.net.NetworkFailureKind
 import java.io.IOException
 
@@ -38,8 +37,8 @@ object NoStreamDiagnostics : StreamDiagnostics {
 }
 
 class StreamTrace(
-    private val elapsedRealtime: () -> Long = SystemClock::elapsedRealtime,
-    private val uptime: () -> Long = SystemClock::uptimeMillis,
+    private val elapsedRealtime: () -> Long = { System.nanoTime() / NANOS_PER_MILLI },
+    private val uptime: () -> Long = { System.nanoTime() / NANOS_PER_MILLI },
 ) {
     private val startedAt = elapsedRealtime()
     private val startedUptime = uptime()
@@ -72,4 +71,8 @@ class StreamTrace(
 
     fun failure(error: IOException): StreamFailure =
         StreamFailure(error, NetworkFailureKind.of(error, responseStarted), timings(), responseStarted)
+
+    private companion object {
+        const val NANOS_PER_MILLI = 1_000_000L
+    }
 }
