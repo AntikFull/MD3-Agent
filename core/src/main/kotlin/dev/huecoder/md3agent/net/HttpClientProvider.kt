@@ -1,6 +1,6 @@
 package dev.huecoder.md3agent.net
 
-import android.util.Log
+import dev.huecoder.md3agent.core.CoreLogger
 import dev.huecoder.md3agent.data.settings.NetworkSettings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -13,7 +13,11 @@ import okhttp3.OkHttpClient
 import okhttp3.dnsoverhttps.DnsOverHttps
 import java.util.concurrent.TimeUnit
 
-class HttpClientProvider(networkSettings: Flow<NetworkSettings>, scope: CoroutineScope) {
+class HttpClientProvider(
+    networkSettings: Flow<NetworkSettings>,
+    scope: CoroutineScope,
+    private val logger: CoreLogger = CoreLogger.Stderr,
+) {
     private val baseClient: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(CONNECT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
         .readTimeout(READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
@@ -31,7 +35,7 @@ class HttpClientProvider(networkSettings: Flow<NetworkSettings>, scope: Coroutin
         if (!settings.dohEnabled) return baseClient
         val dohUrl = DohUrl.parse(settings.dohUrl)
         if (dohUrl == null) {
-            Log.w(TAG, "DoH is enabled but '${settings.dohUrl}' is not a valid URL, using system DNS")
+            logger.warn(TAG, "DoH is enabled but '${settings.dohUrl}' is not a valid URL, using system DNS")
             return baseClient
         }
         val dns = DnsOverHttps.Builder()

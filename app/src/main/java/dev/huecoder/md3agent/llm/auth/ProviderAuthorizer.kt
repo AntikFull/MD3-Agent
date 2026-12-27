@@ -5,14 +5,6 @@ import dev.huecoder.md3agent.data.settings.SettingsRepository
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-fun interface ProviderAuthorizer {
-    suspend fun authorize(provider: ProviderProfile): ProviderProfile
-
-    companion object {
-        val None = ProviderAuthorizer { it }
-    }
-}
-
 class ChatGptTokenAuthorizer(
     private val settings: SettingsRepository,
     private val authClient: ChatGptAuthClient,

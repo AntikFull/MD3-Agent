@@ -58,17 +58,17 @@ data class InlineData(val mimeType: String, val base64: String) {
     }
 }
 
-internal val wireJson = Json { ignoreUnknownKeys = true }
+val wireJson = Json { ignoreUnknownKeys = true }
 
-internal val JSON_MEDIA_TYPE = "application/json".toMediaType()
+val JSON_MEDIA_TYPE = "application/json".toMediaType()
 
 internal fun argumentsObject(arguments: String): JsonObject =
     runCatching { wireJson.parseToJsonElement(arguments) as? JsonObject }.getOrNull() ?: JsonObject(emptyMap())
 
-internal fun JsonObject.obj(name: String) = this[name] as? JsonObject
+fun JsonObject.obj(name: String) = this[name] as? JsonObject
 
-internal fun JsonObject.text(name: String) = (this[name] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
+fun JsonObject.text(name: String) = (this[name] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
 
-internal fun JsonObject.int(name: String) = (this[name] as? JsonPrimitive)?.intOrNull
+fun JsonObject.int(name: String) = (this[name] as? JsonPrimitive)?.intOrNull
 
-internal fun JsonObject.flag(name: String) = (this[name] as? JsonPrimitive)?.contentOrNull == "true"
+fun JsonObject.flag(name: String) = (this[name] as? JsonPrimitive)?.contentOrNull == "true"

@@ -79,7 +79,7 @@ object ModelInfoParser {
         )
     }
 
-    internal fun priceOf(entry: JsonObject): ModelPrice? {
+    fun priceOf(entry: JsonObject): ModelPrice? {
         val table = PRICE_TABLE_KEYS.firstNotNullOfOrNull { entry.obj(it) }
         val input = table?.number(*INPUT_PRICE_KEYS) ?: entry.number(*FLAT_INPUT_PRICE_KEYS) ?: return null
         val output = table?.number(*OUTPUT_PRICE_KEYS) ?: entry.number(*FLAT_OUTPUT_PRICE_KEYS) ?: return null

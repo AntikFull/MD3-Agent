@@ -21,4 +21,6 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "MD3Agent"
+include(":core")
 include(":app")
+include(":desktop")

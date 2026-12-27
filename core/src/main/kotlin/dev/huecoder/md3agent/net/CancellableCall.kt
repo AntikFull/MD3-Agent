@@ -8,7 +8,7 @@ import okhttp3.Call
 import okhttp3.Response
 import java.util.concurrent.atomic.AtomicBoolean
 
-internal suspend fun <T> Call.executeCancellable(consume: suspend (Response) -> T): T = coroutineScope {
+suspend fun <T> Call.executeCancellable(consume: suspend (Response) -> T): T = coroutineScope {
     val call = this@executeCancellable
     val settled = AtomicBoolean(false)
     val abortOnCancel = launch(start = CoroutineStart.UNDISPATCHED) {
