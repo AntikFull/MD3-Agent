@@ -1070,4 +1070,16 @@ private fun GeneralSettingsTab(
     HorizontalDivider()
     Text("Config file: $configPath", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Text("Secret storage: $secretBackendLabel", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+    OutlinedButton(
+        onClick = {
+            runCatching {
+                val dir = java.io.File(configPath).parentFile
+                if (dir != null && java.awt.Desktop.isDesktopSupported()) {
+                    java.awt.Desktop.getDesktop().open(dir)
+                }
+            }
+        },
+    ) {
+        Text("Open data folder")
+    }
 }
