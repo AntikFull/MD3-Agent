@@ -353,9 +353,10 @@ private fun VideoPoster(item: MediaItem, info: MediaInfo?, onPlay: () -> Unit) {
     var explicitFailed by remember(item.cover) { mutableStateOf(false) }
     Box(Modifier.fillMaxSize().clickable(onClick = onPlay)) {
         val frame = info?.picture
+        val cover = item.cover
         when {
-            item.cover != null && !explicitFailed -> AsyncImage(
-                model = RemoteImages.localFile(item.cover) ?: item.cover,
+            cover != null && !explicitFailed -> AsyncImage(
+                model = RemoteImages.localFile(cover) ?: cover,
                 contentDescription = item.title.ifBlank { null },
                 contentScale = ContentScale.Crop,
                 onState = { if (it is AsyncImagePainter.State.Error) explicitFailed = true },

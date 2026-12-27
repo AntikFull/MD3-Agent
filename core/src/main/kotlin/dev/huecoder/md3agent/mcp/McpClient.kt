@@ -1,6 +1,5 @@
 package dev.huecoder.md3agent.mcp
 
-import dev.huecoder.md3agent.BuildConfig
 import dev.huecoder.md3agent.data.settings.McpServer
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -24,7 +23,12 @@ sealed interface McpContent {
 
 data class McpCallResult(val content: List<McpContent>, val isError: Boolean)
 
-class McpClient(server: McpServer, private val authorizer: McpAuthorizer?, client: () -> OkHttpClient) {
+class McpClient(
+    server: McpServer,
+    private val authorizer: McpAuthorizer?,
+    client: () -> OkHttpClient,
+    private val clientVersion: String = DEFAULT_CLIENT_VERSION,
+) {
     private val transport = McpTransport(server.url.trim(), server.requestHeaders(), authorizer, client)
     private val initLock = Mutex()
 
@@ -87,7 +91,7 @@ class McpClient(server: McpServer, private val authorizer: McpAuthorizer?, clien
             putJsonObject("capabilities") { putJsonObject("elicitation") {} }
             putJsonObject("clientInfo") {
                 put("name", CLIENT_NAME)
-                put("version", BuildConfig.VERSION_NAME)
+                put("version", clientVersion)
             }
         })
         transport.protocolVersion = result.string("protocolVersion") ?: PROTOCOL_VERSION
@@ -129,6 +133,7 @@ class McpClient(server: McpServer, private val authorizer: McpAuthorizer?, clien
     private companion object {
         const val PROTOCOL_VERSION = "2025-06-18"
         const val CLIENT_NAME = "md3-agent"
+        const val DEFAULT_CLIENT_VERSION = "0.9.9"
         const val DEFAULT_IMAGE_MIME = "image/png"
         const val MAX_PAGES = 20
         val EMPTY_SCHEMA = buildJsonObject {

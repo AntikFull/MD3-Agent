@@ -25,7 +25,7 @@ class McpClientTest {
     fun tearDown() = server.close()
 
     private fun client(apiKey: String = "", authorizer: McpAuthorizer? = null) =
-        McpClient(McpServer("id", "Test", server.url("/mcp").toString(), apiKey = apiKey), authorizer) { http }
+        McpClient(McpServer("id", "Test", server.url("/mcp").toString(), apiKey = apiKey), authorizer, client = { http })
 
     private fun json(body: String, sessionId: String? = null) = server.enqueue(
         MockResponse.Builder().body(body).addHeader("Content-Type", "application/json")

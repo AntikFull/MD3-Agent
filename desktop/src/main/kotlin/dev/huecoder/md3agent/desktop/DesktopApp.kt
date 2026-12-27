@@ -2,6 +2,7 @@ package dev.huecoder.md3agent.desktop
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,6 +28,7 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Compress
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
@@ -73,19 +75,24 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.huecoder.md3agent.data.settings.ApiFormat
+import dev.huecoder.md3agent.data.settings.McpServer
 import dev.huecoder.md3agent.data.settings.ModelSelection
 import dev.huecoder.md3agent.data.settings.NetworkSettings
 import dev.huecoder.md3agent.data.settings.ProviderProfile
+import dev.huecoder.md3agent.llm.models.ModelInfo
 import java.util.UUID
 
 @Composable
 fun DesktopApp(controller: DesktopAgentController) {
     val state by controller.state.collectAsState()
     val isStreaming by controller.isStreaming.collectAsState()
+    val isCompacting by controller.isCompacting.collectAsState()
     val errorMessage by controller.errorMessage.collectAsState()
     val pendingApproval by controller.pendingApproval.collectAsState()
     val modelsByProvider by controller.modelsByProvider.collectAsState()
     val loadingModels by controller.loadingModels.collectAsState()
+    val mcpTools by controller.mcpTools.collectAsState()
+    val mcpStatuses by controller.mcpStatuses.collectAsState()
 
     var showSettings by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
@@ -110,9 +117,14 @@ fun DesktopApp(controller: DesktopAgentController) {
                 HorizontalDivider(modifier = Modifier.fillMaxHeight().width(1.dp))
 
                 Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                    val activeChat = state.chats.firstOrNull { it.id == state.activeChatId }
                     TopHeader(
                         state = state,
+                        mcpToolCount = mcpTools.size,
+                        canCompact = (activeChat?.messages?.size ?: 0) >= 6 && !isStreaming && !isCompacting,
+                        isCompacting = isCompacting,
                         onOpenSettings = { showSettings = true },
+                        onCompact = controller::compactActiveChat,
                         onToggleTools = { controller.updateToolsEnabled(!state.toolsEnabled) },
                     )
 
@@ -139,9 +151,9 @@ fun DesktopApp(controller: DesktopAgentController) {
                         }
                     }
 
-                    val activeChat = state.chats.firstOrNull { it.id == state.activeChatId }
                     ChatTimeline(
                         messages = activeChat?.messages.orEmpty(),
+                        summary = activeChat?.summary.orEmpty(),
                         isStreaming = isStreaming,
                         modifier = Modifier.weight(1f).fillMaxWidth(),
                     )
@@ -196,13 +208,19 @@ fun DesktopApp(controller: DesktopAgentController) {
             SettingsDialog(
                 state = state,
                 configPath = controller.configPath(),
+                secretBackendLabel = controller.secretBackendLabel(),
                 modelsByProvider = modelsByProvider,
                 loadingModels = loadingModels,
+                mcpStatuses = mcpStatuses,
                 onDismiss = { showSettings = false },
                 onUpsertProvider = controller::upsertProvider,
                 onDeleteProvider = controller::deleteProvider,
                 onRefreshModels = controller::refreshModels,
                 onSelectModel = controller::selectModel,
+                onSelectUtilityModel = controller::selectUtilityModel,
+                onUpsertMcp = controller::upsertMcpServer,
+                onDeleteMcp = controller::deleteMcpServer,
+                onRefreshMcp = controller::refreshMcpServer,
                 onUpdateSystemPrompt = controller::updateSystemPrompt,
                 onUpdateAutoApprove = controller::updateAutoApprove,
                 onUpdateDarkTheme = controller::updateDarkTheme,
@@ -296,7 +314,11 @@ private fun Sidebar(
 @Composable
 private fun TopHeader(
     state: DesktopState,
+    mcpToolCount: Int,
+    canCompact: Boolean,
+    isCompacting: Boolean,
     onOpenSettings: () -> Unit,
+    onCompact: () -> Unit,
     onToggleTools: () -> Unit,
 ) {
     val selection = state.activeSelection
@@ -318,10 +340,34 @@ private fun TopHeader(
                 style = MaterialTheme.typography.titleSmall,
                 modifier = Modifier.clickable(onClick = onOpenSettings),
             )
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(Icons.Default.Build, contentDescription = null, modifier = Modifier.size(16.dp))
-                Text("Local tools", style = MaterialTheme.typography.labelMedium)
-                Switch(checked = state.toolsEnabled, onCheckedChange = { onToggleTools() })
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (mcpToolCount > 0) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        shape = RoundedCornerShape(6.dp),
+                        modifier = Modifier.clickable(onClick = onOpenSettings),
+                    ) {
+                        Text(
+                            text = "MCP: $mcpToolCount",
+                            style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        )
+                    }
+                }
+                if (isCompacting) {
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                } else {
+                    OutlinedButton(onClick = onCompact, enabled = canCompact) {
+                        Icon(Icons.Default.Compress, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Compact")
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(Icons.Default.Build, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Text("Tools", style = MaterialTheme.typography.labelMedium)
+                    Switch(checked = state.toolsEnabled, onCheckedChange = { onToggleTools() })
+                }
             }
         }
     }
@@ -330,17 +376,18 @@ private fun TopHeader(
 @Composable
 private fun ChatTimeline(
     messages: List<DesktopMessage>,
+    summary: String,
     isStreaming: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val listState = rememberLazyListState()
     LaunchedEffect(messages.size, messages.lastOrNull()?.content?.length) {
         if (messages.isNotEmpty()) {
-            listState.animateScrollToItem(messages.lastIndex)
+            listState.animateScrollToItem(messages.lastIndex + if (summary.isNotBlank()) 1 else 0)
         }
     }
 
-    if (messages.isEmpty()) {
+    if (messages.isEmpty() && summary.isBlank()) {
         Box(modifier = modifier, contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("MD3 Agent Desktop", style = MaterialTheme.typography.headlineSmall)
@@ -359,6 +406,31 @@ private fun ChatTimeline(
         modifier = modifier.padding(horizontal = 20.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        if (summary.isNotBlank()) {
+            item(key = "summary") {
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = "Compacted context summary",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        SelectionContainer {
+                            Text(
+                                text = summary,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+        }
         items(messages, key = { it.id }) { msg ->
             MessageCard(msg, isLastStreaming = isStreaming && msg.id == messages.lastOrNull()?.id)
         }
@@ -378,7 +450,7 @@ private fun MessageCard(msg: DesktopMessage, isLastStreaming: Boolean) {
             colors = CardDefaults.cardColors(
                 containerColor = if (isUser) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
             ),
-            modifier = Modifier.widthIn(max = 780.dp),
+            modifier = Modifier.widthIn(max = 820.dp),
         ) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
@@ -407,8 +479,12 @@ private fun MessageCard(msg: DesktopMessage, isLastStreaming: Boolean) {
                 }
 
                 if (msg.content.isNotBlank()) {
-                    SelectionContainer {
-                        Text(text = msg.content, style = MaterialTheme.typography.bodyMedium)
+                    if (isUser) {
+                        SelectionContainer {
+                            Text(text = msg.content, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    } else {
+                        DesktopMarkdown(msg.content)
                     }
                 } else if (isLastStreaming && msg.tools.isEmpty()) {
                     CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
@@ -498,21 +574,101 @@ private fun ComposerBar(
     }
 }
 
+private enum class SettingsTab(val label: String) {
+    PROVIDERS("Providers"),
+    MCP("MCP Servers"),
+    GENERAL("General"),
+}
+
 @Composable
 private fun SettingsDialog(
     state: DesktopState,
     configPath: String,
-    modelsByProvider: Map<String, List<dev.huecoder.md3agent.llm.models.ModelInfo>>,
+    secretBackendLabel: String,
+    modelsByProvider: Map<String, List<ModelInfo>>,
     loadingModels: Set<String>,
+    mcpStatuses: Map<String, McpServerStatus>,
     onDismiss: () -> Unit,
     onUpsertProvider: (ProviderProfile) -> Unit,
     onDeleteProvider: (String) -> Unit,
     onRefreshModels: (ProviderProfile) -> Unit,
     onSelectModel: (ModelSelection) -> Unit,
+    onSelectUtilityModel: (ModelSelection?) -> Unit,
+    onUpsertMcp: (McpServer) -> Unit,
+    onDeleteMcp: (String) -> Unit,
+    onRefreshMcp: (McpServer) -> Unit,
     onUpdateSystemPrompt: (String) -> Unit,
     onUpdateAutoApprove: (Boolean) -> Unit,
     onUpdateDarkTheme: (Boolean) -> Unit,
     onUpdateNetwork: (NetworkSettings) -> Unit,
+) {
+    var tab by remember { mutableStateOf(SettingsTab.PROVIDERS) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Settings", modifier = Modifier.padding(end = 12.dp))
+                SettingsTab.entries.forEach { item ->
+                    if (tab == item) {
+                        Button(onClick = { tab = item }) { Text(item.label) }
+                    } else {
+                        OutlinedButton(onClick = { tab = item }) { Text(item.label) }
+                    }
+                }
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier.width(680.dp).height(500.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                when (tab) {
+                    SettingsTab.PROVIDERS -> ProvidersSettingsTab(
+                        state = state,
+                        modelsByProvider = modelsByProvider,
+                        loadingModels = loadingModels,
+                        onUpsertProvider = onUpsertProvider,
+                        onDeleteProvider = onDeleteProvider,
+                        onRefreshModels = onRefreshModels,
+                        onSelectModel = onSelectModel,
+                        onSelectUtilityModel = onSelectUtilityModel,
+                    )
+                    SettingsTab.MCP -> McpSettingsTab(
+                        servers = state.mcpServers,
+                        statuses = mcpStatuses,
+                        onUpsert = onUpsertMcp,
+                        onDelete = onDeleteMcp,
+                        onRefresh = onRefreshMcp,
+                    )
+                    SettingsTab.GENERAL -> GeneralSettingsTab(
+                        state = state,
+                        configPath = configPath,
+                        secretBackendLabel = secretBackendLabel,
+                        onUpdateSystemPrompt = onUpdateSystemPrompt,
+                        onUpdateAutoApprove = onUpdateAutoApprove,
+                        onUpdateDarkTheme = onUpdateDarkTheme,
+                        onUpdateNetwork = onUpdateNetwork,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = onDismiss) { Text("Done") }
+        },
+    )
+}
+
+@Composable
+private fun ProvidersSettingsTab(
+    state: DesktopState,
+    modelsByProvider: Map<String, List<ModelInfo>>,
+    loadingModels: Set<String>,
+    onUpsertProvider: (ProviderProfile) -> Unit,
+    onDeleteProvider: (String) -> Unit,
+    onRefreshModels: (ProviderProfile) -> Unit,
+    onSelectModel: (ModelSelection) -> Unit,
+    onSelectUtilityModel: (ModelSelection?) -> Unit,
 ) {
     var selectedProviderId by remember { mutableStateOf(state.activeSelection?.providerId ?: state.providers.firstOrNull()?.id) }
     val selectedProvider = state.providers.firstOrNull { it.id == selectedProviderId }
@@ -523,204 +679,320 @@ private fun SettingsDialog(
     var editFormat by remember(selectedProvider?.id) { mutableStateOf(selectedProvider?.format ?: ApiFormat.OPENAI) }
     var formatMenuOpen by remember { mutableStateOf(false) }
     var manualModelId by remember(state.activeSelection) { mutableStateOf(state.activeSelection?.modelId.orEmpty()) }
+
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+        state.providers.forEach { provider ->
+            val active = provider.id == selectedProviderId
+            if (active) {
+                Button(onClick = { selectedProviderId = provider.id }) { Text(provider.name) }
+            } else {
+                OutlinedButton(onClick = { selectedProviderId = provider.id }) { Text(provider.name) }
+            }
+        }
+        OutlinedButton(onClick = {
+            val id = "custom-${UUID.randomUUID().toString().take(6)}"
+            val newP = ProviderProfile(id = id, name = "Custom", baseUrl = ApiFormat.OPENAI.defaultBaseUrl)
+            onUpsertProvider(newP)
+            selectedProviderId = id
+        }) {
+            Icon(Icons.Default.Add, contentDescription = "Add provider", modifier = Modifier.size(16.dp))
+        }
+    }
+
+    if (selectedProvider != null) {
+        OutlinedTextField(
+            value = editName,
+            onValueChange = { editName = it },
+            label = { Text("Provider name") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
+            value = editBaseUrl,
+            onValueChange = { editBaseUrl = it },
+            label = { Text("Base URL") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
+            value = editApiKey,
+            onValueChange = { editApiKey = it },
+            label = { Text("API Key (stored encrypted outside state.json)") },
+            visualTransformation = PasswordVisualTransformation(),
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box {
+                OutlinedButton(onClick = { formatMenuOpen = true }) {
+                    Text("Format: ${editFormat.name}")
+                }
+                DropdownMenu(expanded = formatMenuOpen, onDismissRequest = { formatMenuOpen = false }) {
+                    ApiFormat.CHAT.forEach { fmt ->
+                        DropdownMenuItem(
+                            text = { Text(fmt.name) },
+                            onClick = {
+                                editFormat = fmt
+                                editBaseUrl = fmt.adoptBaseUrl(editBaseUrl)
+                                formatMenuOpen = false
+                            },
+                        )
+                    }
+                }
+            }
+            Button(onClick = {
+                onUpsertProvider(
+                    selectedProvider.copy(
+                        name = editName.trim().ifBlank { selectedProvider.name },
+                        baseUrl = editBaseUrl.trim(),
+                        apiKey = editApiKey.trim(),
+                        format = editFormat,
+                    ),
+                )
+            }) {
+                Text("Save")
+            }
+            OutlinedButton(onClick = {
+                val updated = selectedProvider.copy(
+                    name = editName.trim().ifBlank { selectedProvider.name },
+                    baseUrl = editBaseUrl.trim(),
+                    apiKey = editApiKey.trim(),
+                    format = editFormat,
+                )
+                onUpsertProvider(updated)
+                onRefreshModels(updated)
+            }) {
+                if (loadingModels.contains(selectedProvider.id)) {
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                } else {
+                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                }
+                Spacer(Modifier.width(4.dp))
+                Text("Load models")
+            }
+            if (state.providers.size > 1) {
+                TextButton(onClick = {
+                    onDeleteProvider(selectedProvider.id)
+                    selectedProviderId = state.providers.firstOrNull { it.id != selectedProvider.id }?.id
+                }) {
+                    Text("Delete")
+                }
+            }
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = manualModelId,
+                onValueChange = { manualModelId = it },
+                label = { Text("Model ID") },
+                singleLine = true,
+                modifier = Modifier.weight(1f),
+            )
+            Button(
+                onClick = {
+                    if (manualModelId.isNotBlank()) {
+                        onSelectModel(ModelSelection(selectedProvider.id, manualModelId.trim()))
+                    }
+                },
+            ) {
+                Text("Use chat")
+            }
+            OutlinedButton(
+                onClick = {
+                    if (manualModelId.isNotBlank()) {
+                        onSelectUtilityModel(ModelSelection(selectedProvider.id, manualModelId.trim()))
+                    }
+                },
+            ) {
+                Text("Use utility")
+            }
+        }
+
+        val utilityLabel = state.utilitySelection?.let { "${state.provider(it.providerId)?.name ?: it.providerId} · ${it.modelId}" }
+            ?: "Same as chat model"
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Utility model (titles & compact): $utilityLabel", style = MaterialTheme.typography.bodySmall)
+            if (state.utilitySelection != null) {
+                TextButton(onClick = { onSelectUtilityModel(null) }) { Text("Reset") }
+            }
+        }
+
+        val fetched = modelsByProvider[selectedProvider.id].orEmpty()
+        if (fetched.isNotEmpty()) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("Fetched models (${fetched.size}):", style = MaterialTheme.typography.labelMedium)
+                fetched.take(30).forEach { model ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = {
+                            manualModelId = model.id
+                            onSelectModel(ModelSelection(selectedProvider.id, model.id))
+                        }) {
+                            Text(model.id)
+                        }
+                        Spacer(Modifier.weight(1f))
+                        TextButton(onClick = {
+                            onSelectUtilityModel(ModelSelection(selectedProvider.id, model.id))
+                        }) {
+                            Text("Utility")
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun McpSettingsTab(
+    servers: List<McpServer>,
+    statuses: Map<String, McpServerStatus>,
+    onUpsert: (McpServer) -> Unit,
+    onDelete: (String) -> Unit,
+    onRefresh: (McpServer) -> Unit,
+) {
+    var newName by remember { mutableStateOf("") }
+    var newUrl by remember { mutableStateOf("") }
+    var newApiKey by remember { mutableStateOf("") }
+
+    Text("Remote HTTP / SSE MCP servers", style = MaterialTheme.typography.titleSmall)
+    OutlinedTextField(value = newName, onValueChange = { newName = it }, label = { Text("Server name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+    OutlinedTextField(value = newUrl, onValueChange = { newUrl = it }, label = { Text("Endpoint URL (e.g. https://example.com/mcp)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+    OutlinedTextField(
+        value = newApiKey,
+        onValueChange = { newApiKey = it },
+        label = { Text("Bearer token / API key (optional)") },
+        visualTransformation = PasswordVisualTransformation(),
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth(),
+    )
+    Button(
+        onClick = {
+            if (newUrl.isNotBlank()) {
+                val id = "mcp-${UUID.randomUUID().toString().take(6)}"
+                onUpsert(
+                    McpServer(
+                        id = id,
+                        name = newName.trim().ifBlank { newUrl.trim().take(24) },
+                        url = newUrl.trim(),
+                        apiKey = newApiKey.trim(),
+                        enabled = true,
+                    ),
+                )
+                newName = ""
+                newUrl = ""
+                newApiKey = ""
+            }
+        },
+        enabled = newUrl.isNotBlank(),
+    ) {
+        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(4.dp))
+        Text("Add MCP server")
+    }
+
+    HorizontalDivider()
+
+    if (servers.isEmpty()) {
+        Text("No MCP servers configured yet.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    } else {
+        servers.forEach { server ->
+            val status = statuses[server.id]
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier.padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Checkbox(
+                        checked = server.enabled,
+                        onCheckedChange = { onUpsert(server.copy(enabled = it)) },
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(server.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                        Text(server.url, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        val statusText = when {
+                            status == null -> "Not synced"
+                            status.loading -> "Connecting..."
+                            status.error != null -> "Error: ${status.error}"
+                            else -> "${status.toolCount} tools loaded"
+                        }
+                        Text(
+                            text = statusText,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (status?.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    IconButton(onClick = { onRefresh(server) }) {
+                        Icon(Icons.Default.Refresh, contentDescription = "Refresh tools")
+                    }
+                    IconButton(onClick = { onDelete(server.id) }) {
+                        Icon(Icons.Default.Delete, contentDescription = "Delete server")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GeneralSettingsTab(
+    state: DesktopState,
+    configPath: String,
+    secretBackendLabel: String,
+    onUpdateSystemPrompt: (String) -> Unit,
+    onUpdateAutoApprove: (Boolean) -> Unit,
+    onUpdateDarkTheme: (Boolean) -> Unit,
+    onUpdateNetwork: (NetworkSettings) -> Unit,
+) {
     var systemPrompt by remember(state.systemPrompt) { mutableStateOf(state.systemPrompt) }
     var dohUrl by remember(state.network.dohUrl) { mutableStateOf(state.network.dohUrl) }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Settings") },
-        text = {
-            Column(
-                modifier = Modifier.width(640.dp).height(480.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Text("Providers", style = MaterialTheme.typography.titleSmall)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                    state.providers.forEach { provider ->
-                        val active = provider.id == selectedProviderId
-                        if (active) {
-                            Button(onClick = { selectedProviderId = provider.id }) { Text(provider.name) }
-                        } else {
-                            OutlinedButton(onClick = { selectedProviderId = provider.id }) { Text(provider.name) }
-                        }
-                    }
-                    OutlinedButton(onClick = {
-                        val id = "custom-${UUID.randomUUID().toString().take(6)}"
-                        val newP = ProviderProfile(id = id, name = "Custom", baseUrl = ApiFormat.OPENAI.defaultBaseUrl)
-                        onUpsertProvider(newP)
-                        selectedProviderId = id
-                    }) {
-                        Icon(Icons.Default.Add, contentDescription = "Add provider", modifier = Modifier.size(16.dp))
-                    }
-                }
-
-                if (selectedProvider != null) {
-                    OutlinedTextField(
-                        value = editName,
-                        onValueChange = { editName = it },
-                        label = { Text("Provider name") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    OutlinedTextField(
-                        value = editBaseUrl,
-                        onValueChange = { editBaseUrl = it },
-                        label = { Text("Base URL") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    OutlinedTextField(
-                        value = editApiKey,
-                        onValueChange = { editApiKey = it },
-                        label = { Text("API Key") },
-                        visualTransformation = PasswordVisualTransformation(),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box {
-                            OutlinedButton(onClick = { formatMenuOpen = true }) {
-                                Text("Format: ${editFormat.name}")
-                            }
-                            DropdownMenu(expanded = formatMenuOpen, onDismissRequest = { formatMenuOpen = false }) {
-                                ApiFormat.CHAT.forEach { fmt ->
-                                    DropdownMenuItem(
-                                        text = { Text(fmt.name) },
-                                        onClick = {
-                                            editFormat = fmt
-                                            editBaseUrl = fmt.adoptBaseUrl(editBaseUrl)
-                                            formatMenuOpen = false
-                                        },
-                                    )
-                                }
-                            }
-                        }
-                        Button(onClick = {
-                            onUpsertProvider(
-                                selectedProvider.copy(
-                                    name = editName.trim().ifBlank { selectedProvider.name },
-                                    baseUrl = editBaseUrl.trim(),
-                                    apiKey = editApiKey.trim(),
-                                    format = editFormat,
-                                ),
-                            )
-                        }) {
-                            Text("Save provider")
-                        }
-                        OutlinedButton(onClick = {
-                            val updated = selectedProvider.copy(
-                                name = editName.trim().ifBlank { selectedProvider.name },
-                                baseUrl = editBaseUrl.trim(),
-                                apiKey = editApiKey.trim(),
-                                format = editFormat,
-                            )
-                            onUpsertProvider(updated)
-                            onRefreshModels(updated)
-                        }) {
-                            if (loadingModels.contains(selectedProvider.id)) {
-                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                            } else {
-                                Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                            }
-                            Spacer(Modifier.width(4.dp))
-                            Text("Load models")
-                        }
-                        if (state.providers.size > 1) {
-                            TextButton(onClick = {
-                                onDeleteProvider(selectedProvider.id)
-                                selectedProviderId = state.providers.firstOrNull { it.id != selectedProvider.id }?.id
-                            }) {
-                                Text("Delete")
-                            }
-                        }
-                    }
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedTextField(
-                            value = manualModelId,
-                            onValueChange = { manualModelId = it },
-                            label = { Text("Active model ID") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Button(
-                            onClick = {
-                                if (manualModelId.isNotBlank()) {
-                                    onSelectModel(ModelSelection(selectedProvider.id, manualModelId.trim()))
-                                }
-                            },
-                        ) {
-                            Text("Use model")
-                        }
-                    }
-
-                    val fetched = modelsByProvider[selectedProvider.id].orEmpty()
-                    if (fetched.isNotEmpty()) {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("Fetched models (${fetched.size}):", style = MaterialTheme.typography.labelMedium)
-                            fetched.take(25).forEach { model ->
-                                TextButton(onClick = {
-                                    manualModelId = model.id
-                                    onSelectModel(ModelSelection(selectedProvider.id, model.id))
-                                }) {
-                                    Text(model.id)
-                                }
-                            }
-                        }
-                    }
-                }
-
-                HorizontalDivider()
-                Text("System prompt", style = MaterialTheme.typography.titleSmall)
-                OutlinedTextField(
-                    value = systemPrompt,
-                    onValueChange = {
-                        systemPrompt = it
-                        onUpdateSystemPrompt(it)
-                    },
-                    minLines = 3,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-
-                HorizontalDivider()
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = state.autoApproveTools, onCheckedChange = onUpdateAutoApprove)
-                    Text("Auto-approve local shell/file/python tools")
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = state.darkTheme, onCheckedChange = onUpdateDarkTheme)
-                    Text("Dark theme")
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(
-                        checked = state.network.dohEnabled,
-                        onCheckedChange = { onUpdateNetwork(state.network.copy(dohEnabled = it, dohUrl = dohUrl)) },
-                    )
-                    Text("DNS-over-HTTPS (DoH)")
-                }
-                if (state.network.dohEnabled) {
-                    OutlinedTextField(
-                        value = dohUrl,
-                        onValueChange = {
-                            dohUrl = it
-                            onUpdateNetwork(state.network.copy(dohUrl = it))
-                        },
-                        label = { Text("DoH URL (e.g. https://cloudflare-dns.com/dns-query)") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-
-                Text(
-                    text = "Config stored at: $configPath",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+    Text("System prompt", style = MaterialTheme.typography.titleSmall)
+    OutlinedTextField(
+        value = systemPrompt,
+        onValueChange = {
+            systemPrompt = it
+            onUpdateSystemPrompt(it)
         },
-        confirmButton = {
-            Button(onClick = onDismiss) { Text("Done") }
-        },
+        minLines = 4,
+        modifier = Modifier.fillMaxWidth(),
     )
+
+    HorizontalDivider()
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Checkbox(checked = state.autoApproveTools, onCheckedChange = onUpdateAutoApprove)
+        Text("Auto-approve local shell/file/python and MCP tools")
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Checkbox(checked = state.darkTheme, onCheckedChange = onUpdateDarkTheme)
+        Text("Dark theme")
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Checkbox(
+            checked = state.network.dohEnabled,
+            onCheckedChange = { onUpdateNetwork(state.network.copy(dohEnabled = it, dohUrl = dohUrl)) },
+        )
+        Text("DNS-over-HTTPS (DoH)")
+    }
+    if (state.network.dohEnabled) {
+        OutlinedTextField(
+            value = dohUrl,
+            onValueChange = {
+                dohUrl = it
+                onUpdateNetwork(state.network.copy(dohUrl = it))
+            },
+            label = { Text("DoH URL (e.g. https://cloudflare-dns.com/dns-query)") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+
+    HorizontalDivider()
+    Text("Config file: $configPath", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text("Secret storage: $secretBackendLabel", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
 }
